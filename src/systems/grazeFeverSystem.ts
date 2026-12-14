@@ -55,6 +55,21 @@ export function addUltCharge(
   onUltChanged?.();
 }
 
+export function activateFeverOverdrive(
+  state: GameState,
+  extraDuration = 0,
+  customBanner?: string
+): void {
+  const dur = getChipFeverDuration(state) + extraDuration;
+  state.feverTimer = Math.max(state.feverTimer, dur);
+  audioSys.powerup();
+  audioSys.syncBgmIntensity(true, Boolean(state.boss && !state.boss.dying && state.boss.berserk));
+  showBanner(
+    state,
+    customBanner ?? `🔥 FEVER OVERDRIVE！${Math.round(dur)}秒火力加速＋分數 1.5x！`
+  );
+}
+
 export function registerComboKill(state: GameState): void {
   state.combo++;
   state.comboTimer = state.selectedShip === 'violet' ? 5.0 : 3.2;
@@ -62,11 +77,7 @@ export function registerComboKill(state: GameState): void {
 
   const feverStep = getChipFeverInterval(state);
   if (state.combo > 0 && state.combo % feverStep === 0) {
-    const dur = getChipFeverDuration(state);
-    state.feverTimer = Math.max(state.feverTimer, dur);
-    audioSys.powerup();
-    audioSys.syncBgmIntensity(true, Boolean(state.boss && !state.boss.dying && state.boss.berserk));
-    showBanner(state, `🔥 FEVER OVERDRIVE！${Math.round(dur)}秒火力加速＋分數 1.5x！`);
+    activateFeverOverdrive(state);
   }
 }
 

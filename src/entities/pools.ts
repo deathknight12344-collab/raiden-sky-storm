@@ -10,7 +10,8 @@ export type PlayerBulletType =
   | 'pod_shot'
   | 'diag'
   | 'rear'
-  | 'drone_bolt';
+  | 'drone_bolt'
+  | 'reflect_missile';
 
 export type EnemyBulletShape = 'orb' | 'diamond' | 'star' | 'slash' | 'gravity';
 
@@ -24,7 +25,9 @@ export type EnemyType =
   | 'sniper'
   | 'carrier_mid'
   | 'bomber'
-  | 'supply';
+  | 'supply'
+  | 'golden_vault'
+  | 'ace_elite';
 
 export type EnemySizeClass = 'small' | 'medium' | 'special';
 export type ItemType = 'W' | 'S' | 'B' | 'H' | 'C' | 'G' | 'U';
@@ -105,6 +108,8 @@ export interface EnemyEntity extends Poolable {
   ghostX: number;
   ghostY: number;
   ghostAlpha: number;
+  escapeTimer: number;
+  aceSlot: number;
 }
 
 export interface ItemEntity extends Poolable {
@@ -148,6 +153,7 @@ export interface FloatTextEntity extends Poolable {
   color: string;
   life: number;
   maxLife: number;
+  scale: number;
 }
 
 export interface HazardEntity extends Poolable {
@@ -261,6 +267,8 @@ export function createGamePools(): GamePools {
       ghostX: 0,
       ghostY: 0,
       ghostAlpha: 0,
+      escapeTimer: 0,
+      aceSlot: 0,
     }),
     96
   );
@@ -320,8 +328,9 @@ export function createGamePools(): GamePools {
       color: '#ffffff',
       life: 0.65,
       maxLife: 0.65,
+      scale: 1.0,
     }),
-    48
+    64
   );
 
   const hazards = new ObjectPool<HazardEntity>(
@@ -530,16 +539,18 @@ export function spawnFloatText(
   x: number,
   y: number,
   text: string,
-  color = '#ffffff'
+  color = '#ffffff',
+  scale = 1.0
 ): void {
   pools.floatTexts.spawn((ft) => {
     ft.x = x + (Math.random() - 0.5) * 16;
     ft.y = y - 10;
-    ft.vy = -48;
+    ft.vy = scale > 1.2 ? -64 : -48;
     ft.text = text;
     ft.color = color;
-    ft.life = 0.65;
-    ft.maxLife = 0.65;
+    ft.life = scale > 1.2 ? 0.85 : 0.65;
+    ft.maxLife = ft.life;
+    ft.scale = scale;
   });
 }
 

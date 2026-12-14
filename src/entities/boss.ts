@@ -16,6 +16,7 @@ import {
 } from '../systems/tacticalChipSystem';
 import { spawnEnemy } from './enemy';
 import {
+  spawnArmorHitFX,
   spawnBigExplosion,
   spawnBossBerserkSmoke,
   spawnEnemyBullet,
@@ -76,6 +77,10 @@ export function spawnBoss(state: GameState): void {
     laserCd: 4.2,
     hitFlash: 0,
     stunTimer: 0,
+    breakGauge: 0,
+    breakMax: 100,
+    breakTimer: 0,
+    breakArcCd: 0,
     dying: false,
     dieTimer: 0,
     berserkSmokeCd: 0,
@@ -111,29 +116,118 @@ export function spawnBoss(state: GameState): void {
   audioSys.syncBgmIntensity(state.feverTimer > 0, false);
 }
 
+/**
+ * Accumulates Boss Break Gauge and triggers 【ARMOR BREAK！】 when reaching 100%:
+ * - Clears all enemy bullets on screen
+ * - Paralyzes boss with electric arcs for 3.5s (cannot attack)
+ * - Boss takes 2.0x critical damage with golden numbers & chain sparks during paralysis
+ */
+export function addBossBreak(state: GameState, pools: GamePools, amount: number): void {
+  const bs = state.boss;
+  if (!bs || bs.dying || bs.breakTimer > 0 || amount <= 0) return;
+  if (bs.x > bs.targetX + 35) return;
+
+  bs.breakGauge = Math.min(bs.breakMax, bs.breakGauge + amount);
+  if (bs.breakGauge >= bs.breakMax) {
+    bs.breakGauge = bs.breakMax;
+    bs.breakTimer = 3.5;
+    bs.breakArcCd = 0;
+    bs.laserState = 'idle';
+    bs.laserTimer = 0;
+    bs.hitFlash = 0.42;
+
+    // Clear all enemy bullets on screen with sparkling shatter feedback
+    let burstBudget = 24;
+    pools.eBullets.forEachActive((eb) => {
+      if (burstBudget > 0) {
+        burstBudget--;
+        spawnExplosion(pools, eb.x, eb.y, 2, '#fde047', 95);
+      }
+      eb.active = false;
+    });
+
+    triggerRadialImpactFlash(state, bs.x, bs.y, '#fde047', 0.46, 28, 0.095, 0.042);
+    spawnBigExplosion(pools, bs.x, bs.y, '#fde047', 1.45);
+    spawnShockwave(pools, bs.x, bs.y, 340, '#fde047');
+    spawnShockwave(pools, bs.x, bs.y, 210, '#38bdf8');
+    audioSys.armorBreak();
+    spawnFloatText(pools, bs.x, bs.y - 42, '⚡ ARMOR BREAK! ⚡', '#fde047', 1.65);
+    showBanner(state, '⚡ ARMOR BREAK！魔王電弧癱瘓 3.5 秒・承受 2.0 倍暴擊傷害！');
+  }
+}
+
 export function applyDamageToBoss(
   state: GameState,
   dmg: number,
   isUlt = false,
   pierceDef = 0,
-  isCrit = false
+  isCrit = false,
+  pools?: GamePools,
+  hitX?: number,
+  hitY?: number,
+  isCloseCrit = false
 ): void {
-  if (!state.boss || state.boss.dying) return;
-  // 魔王防禦減傷系統（電漿雷射與穿甲核心晶片可無視裝甲防禦！）
-  const baseDef = Math.min(0.42, state.boss.armorDef + (state.boss.berserk ? 0.05 : 0));
+  const bs = state.boss;
+  if (!bs || bs.dying) return;
+  const isBroken = bs.breakTimer > 0;
+
+  // 魔王防禦減傷系統（電漿雷射、穿甲核心晶片、或 ARMOR BREAK 破防狀態下無視／穿透防禦！）
+  const baseDef = isBroken ? 0 : Math.min(0.42, bs.armorDef + (bs.berserk ? 0.05 : 0));
   const totalPierce = Math.min(0.85, pierceDef + getChipArmorPierce(state));
   const defRate = Math.max(0, baseDef * (1 - totalPierce));
   const atkScale = isUlt ? 1.0 : getAtkMul(state) * getChipBossDmgMul(state);
-  const realDmg = Math.max(0.35, dmg * atkScale * (1 - defRate));
-  if (state.boss.shield > 0) {
-    state.boss.shield = Math.max(0, state.boss.shield - realDmg * getChipShieldDmgMul(state));
-    state.boss.hitFlash = 0.05;
+  const breakMul = isBroken ? 2.0 : 1.0;
+  const realDmg = Math.max(0.35, dmg * atkScale * (1 - defRate) * breakMul);
+
+  if (bs.shield > 0) {
+    bs.shield = Math.max(0, bs.shield - realDmg * getChipShieldDmgMul(state));
+    bs.hitFlash = 0.05;
     audioSys.shieldBlock();
     return;
   }
-  state.boss.hp -= realDmg;
-  state.boss.hitFlash = 0.06;
-  if (isCrit) audioSys.critHit();
+
+  bs.hp -= realDmg;
+  bs.hitFlash = isBroken ? 0.09 : 0.06;
+
+  if (isBroken) {
+    audioSys.critHit();
+    if (pools) {
+      const fxX = hitX ?? bs.x + (Math.random() - 0.5) * bs.w * 0.45;
+      const fxY = hitY ?? bs.y + (Math.random() - 0.5) * bs.h * 0.45;
+      // Chain sparks & golden big critical damage numbers during ARMOR BREAK
+      spawnArmorHitFX(pools, fxX, fxY, '#fde047', 7);
+      if (state.floatCd <= 0) {
+        const displayVal = Math.max(20, Math.round(realDmg * 45));
+        spawnFloatText(pools, fxX, fxY - 8, `${displayVal}!`, '#fde047', 1.55);
+        state.floatCd = 0.065;
+      }
+      if (state.bossArcs.length < 14 && Math.random() < 0.42) {
+        state.bossArcs.push({
+          x1: fxX,
+          y1: fxY,
+          x2: bs.x + (Math.random() - 0.5) * bs.w * 0.72,
+          y2: bs.y + (Math.random() - 0.5) * bs.h * 0.72,
+          life: 0.14,
+          maxLife: 0.14,
+          color: Math.random() < 0.65 ? '#fde047' : '#38bdf8',
+        });
+      }
+    }
+    return;
+  }
+
+  // Accumulate Break Gauge on core hits (boosted by close-range crits)
+  if (pools && !isUlt) {
+    const baseBreak = Math.min(4.0, (realDmg / Math.max(140, bs.maxHp)) * 115 + 0.35);
+    const critBonus = isCloseCrit
+      ? baseBreak * 1.15 + 1.8
+      : isCrit
+        ? baseBreak * 0.45 + 0.65
+        : 0;
+    addBossBreak(state, pools, Math.min(8.5, baseBreak + critBonus));
+  }
+
+  if (isCrit || isCloseCrit) audioSys.critHit();
   else audioSys.armorHit();
 }
 
@@ -152,10 +246,11 @@ export function applyDamageToBossTurret(
   const turret = bs.turrets[turretIdx];
   if (!turret || turret.destroyed) return false;
 
+  const isBroken = bs.breakTimer > 0;
   const totalPierce = Math.min(0.85, pierceDef + getChipArmorPierce(state));
-  const defRate = Math.max(0, bs.armorDef * 0.5 * (1 - totalPierce));
+  const defRate = isBroken ? 0 : Math.max(0, bs.armorDef * 0.5 * (1 - totalPierce));
   const atkScale = isUlt ? 1.0 : getAtkMul(state) * getChipBossDmgMul(state);
-  const realDmg = Math.max(0.4, dmg * atkScale * (1 - defRate));
+  const realDmg = Math.max(0.4, dmg * atkScale * (1 - defRate) * (isBroken ? 2.0 : 1.0));
 
   turret.hp -= realDmg;
   turret.hitFlash = 0.08;
@@ -176,7 +271,7 @@ export function applyDamageToBossTurret(
     spawnSmokeSpark(pools, tx, ty);
     audioSys.subBassBoom(0.88);
 
-    // 部位破壞額外分數 + 大絕充能 + 噴出大量金幣
+    // 部位破壞額外分數 + 大絕充能 + 噴出大量金幣 + 破防值 +35%
     const bonusPts = 1500 + state.stageIdx * 200;
     addScore(state, bonusPts);
     addUltCharge(state, 18, onUltChanged);
@@ -196,12 +291,13 @@ export function applyDamageToBossTurret(
       });
     }
 
-    spawnFloatText(pools, tx, ty - 14, `部位破壞! +${bonusPts}`, '#fde047');
-    showBanner(state, `💥 部位破壞！${turret.label}副砲摧毀（停止射擊・噴出大量金幣！）`);
+    spawnFloatText(pools, tx, ty - 14, `部位破壞! BREAK +35%`, '#fde047', 1.25);
+    showBanner(state, `💥 部位破壞！${turret.label}副砲摧毀（破防值 +35%・噴出大量金幣！）`);
+    addBossBreak(state, pools, 35);
     return true;
   }
 
-  if (isCrit) audioSys.critHit();
+  if (isBroken || isCrit) audioSys.critHit();
   else audioSys.armorHit();
   return false;
 }
@@ -1337,6 +1433,39 @@ export function updateBoss(
   }
 
   if (bs.stunTimer > 0) return;
+  if (bs.breakTimer > 0) {
+    bs.breakTimer = Math.max(0, bs.breakTimer - dt);
+    bs.breakArcCd -= dt;
+    if (bs.breakArcCd <= 0) {
+      const a1 = Math.random() * Math.PI * 2;
+      const a2 = a1 + (Math.random() < 0.5 ? 1 : -1) * (0.9 + Math.random() * 1.5);
+      const rx = bs.w * 0.48;
+      const ry = bs.h * 0.48;
+      if (state.bossArcs.length < 14) {
+        state.bossArcs.push({
+          x1: bs.x + Math.cos(a1) * rx * (0.3 + Math.random() * 0.65),
+          y1: bs.y + Math.sin(a1) * ry * (0.3 + Math.random() * 0.65),
+          x2: bs.x + Math.cos(a2) * rx * (0.7 + Math.random() * 0.4),
+          y2: bs.y + Math.sin(a2) * ry * (0.7 + Math.random() * 0.4),
+          life: 0.16,
+          maxLife: 0.16,
+          color: Math.random() < 0.62 ? '#fde047' : '#38bdf8',
+        });
+      }
+      spawnArmorHitFX(
+        pools,
+        bs.x + (Math.random() - 0.5) * bs.w * 0.6,
+        bs.y + (Math.random() - 0.5) * bs.h * 0.6,
+        '#fde047',
+        3
+      );
+      bs.breakArcCd = 0.055 + Math.random() * 0.045;
+    }
+    if (bs.breakTimer <= 0) {
+      bs.breakGauge = 0;
+    }
+    return;
+  }
 
   bs.t += dt;
   if (bs.x > bs.targetX) {

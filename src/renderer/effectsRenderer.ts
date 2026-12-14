@@ -354,7 +354,7 @@ export function drawLightningArcs(ctx: CanvasRenderingContext2D, state: GameStat
     ctx.stroke();
 
     ctx.globalAlpha = alpha * 0.92;
-    ctx.strokeStyle = '#fb7185';
+    ctx.strokeStyle = arc.color === '#ef4444' || arc.color === '#f97316' ? '#fb7185' : arc.color;
     ctx.lineWidth = 3.5;
     ctx.stroke();
 
@@ -493,6 +493,30 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.roundRect(-4, -1.2, 11, 2.4, 1.2);
+      ctx.fill();
+    } else if (b.type === 'reflect_missile') {
+      drawGlowSprite(ctx, '#22d3ee', -8, 0, 24, 0.92);
+      drawGlowSprite(ctx, '#fef08a', 4, 0, 14, 0.72);
+      // Glowing counter-missile contrail
+      ctx.fillStyle = 'rgba(34,211,238,0.88)';
+      ctx.beginPath();
+      ctx.moveTo(-24, 0);
+      ctx.lineTo(-5, -4.4);
+      ctx.lineTo(-5, 4.4);
+      ctx.closePath();
+      ctx.fill();
+      // Sleek diamond counter-warhead
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(-4, -5);
+      ctx.lineTo(-1, 0);
+      ctx.lineTo(-4, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(4, 0, 2.6, 0, Math.PI * 2);
       ctx.fill();
     } else {
       drawGlowSprite(ctx, b.color, 0, 0, 17, 0.62);
@@ -796,13 +820,23 @@ export function drawParticlesAndShockwaves(
 
   ctx.restore();
 
-  // Float texts
+  // Float texts (supports oversized bold golden ARMOR BREAK critical numbers)
   pools.floatTexts.forEachActive((ft) => {
+    const sc = ft.scale || 1.0;
+    const fontSize = Math.round(13 * sc);
+    ctx.save();
     ctx.globalAlpha = Math.max(0, ft.life / Math.max(0.001, ft.maxLife));
-    ctx.fillStyle = ft.color;
-    ctx.font = 'bold 13px sans-serif';
+    ctx.font = `900 ${fontSize}px sans-serif`;
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (sc > 1.15) {
+      ctx.lineWidth = Math.max(2.5, sc * 2.2);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeText(ft.text, ft.x, ft.y);
+    }
+    ctx.fillStyle = ft.color;
     ctx.fillText(ft.text, ft.x, ft.y);
+    ctx.restore();
   });
   ctx.globalAlpha = 1;
 }
@@ -921,9 +955,9 @@ export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameSta
   if (state.bannerTimer > 0) {
     ctx.save();
     ctx.globalAlpha = Math.min(1, state.bannerTimer * 1.5);
-    ctx.fillStyle = 'rgba(15,23,42,0.84)';
+    ctx.fillStyle = 'rgba(15,23,42,0.86)';
     ctx.beginPath();
-    ctx.roundRect(CANVAS_W / 2 - 220, CANVAS_H - 58, 440, 32, 16);
+    ctx.roundRect(CANVAS_W / 2 - 255, CANVAS_H - 58, 510, 32, 16);
     ctx.fill();
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 1.5;
@@ -933,6 +967,43 @@ export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameSta
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(state.bannerMsg, CANVAS_W / 2, CANVAS_H - 42);
+    ctx.restore();
+  }
+
+  // Dynamic Stage Event Announcement Banner (25% / 75% progress)
+  if (state.eventBannerTimer > 0 && state.warningTimer <= 0) {
+    const alpha = Math.min(1, state.eventBannerTimer * 1.6);
+    const [er, eg, eb] = parseHexToRgb(state.eventBannerColor);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const bandY = 76;
+    const bandH = 54;
+    const bgGrad = ctx.createLinearGradient(0, bandY, CANVAS_W, bandY);
+    bgGrad.addColorStop(0, `rgba(${er},${eg},${eb},0)`);
+    bgGrad.addColorStop(0.18, 'rgba(10, 18, 36, 0.88)');
+    bgGrad.addColorStop(0.5, 'rgba(15, 23, 42, 0.94)');
+    bgGrad.addColorStop(0.82, 'rgba(10, 18, 36, 0.88)');
+    bgGrad.addColorStop(1, `rgba(${er},${eg},${eb},0)`);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, bandY, CANVAS_W, bandH);
+
+    ctx.strokeStyle = state.eventBannerColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(CANVAS_W * 0.14, bandY);
+    ctx.lineTo(CANVAS_W * 0.86, bandY);
+    ctx.moveTo(CANVAS_W * 0.14, bandY + bandH);
+    ctx.lineTo(CANVAS_W * 0.86, bandY + bandH);
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = state.eventBannerColor;
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText(state.eventBannerTitle, CANVAS_W / 2, bandY + 19);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(state.eventBannerSub, CANVAS_W / 2, bandY + 39);
     ctx.restore();
   }
 
@@ -1018,11 +1089,19 @@ export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameSta
       ctx.lineWidth = 1;
       ctx.strokeRect(px, py, pw, 8);
 
-      // 50% mid-stage Bounty Elite Warship marker notch
+      // 25% & 75% Dynamic Event markers + 50% mid-stage Bounty Elite Warship marker notch
       if (state.mode === 'campaign') {
+        const e25X = px + pw * 0.25;
+        ctx.fillStyle = state.dynamicEvent25Done ? '#4ade80' : '#38bdf8';
+        ctx.fillRect(e25X - 1, py - 1, 2, 10);
+
         const midX = px + pw * 0.5;
         ctx.fillStyle = state.miniBossSpawned ? '#4ade80' : '#fbbf24';
         ctx.fillRect(midX - 1.5, py - 2, 3, 12);
+
+        const e75X = px + pw * 0.75;
+        ctx.fillStyle = state.dynamicEvent75Done ? '#4ade80' : '#38bdf8';
+        ctx.fillRect(e75X - 1, py - 1, 2, 10);
       }
 
       ctx.fillStyle = '#e2e8f0';

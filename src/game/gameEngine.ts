@@ -9,6 +9,7 @@ import {
   damagePlayer,
   firePrimaryWeapon,
   fireSecondaryWeapon,
+  triggerPhaseReflect,
   triggerUlt,
   updateActiveUlt,
   updateEnemyBullets,
@@ -90,6 +91,7 @@ export interface EngineUIHooks {
   onStageLoaded: () => void;
   onSyncArmory: () => void;
   onUpdateUltBtn: () => void;
+  onUpdateReflectBtn?: () => void;
   onStageClear: (summary: StageClearSummary) => void;
   onGameOver: (summary: GameOverSummary) => void;
   onPauseChanged: (paused: boolean) => void;
@@ -106,6 +108,7 @@ export class GameEngine {
   private lastTime = performance.now();
   private rafId: number | null = null;
   private hooks: EngineUIHooks | null = null;
+  private reflectUiSyncCd = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -115,6 +118,7 @@ export class GameEngine {
     this.renderer = new GameRenderer(ctx);
     this.input = new InputSystem(canvas, this.state, {
       onTriggerUlt: () => this.triggerPlayerUlt(),
+      onTriggerReflect: () => this.triggerPlayerReflect(),
       onAutoPause: () => this.autoPauseGame(),
       onCycleUlt: () => this.cycleUlt(),
       onTogglePause: () => this.togglePause(),
@@ -123,7 +127,7 @@ export class GameEngine {
           showBanner(
             this.state,
             connected
-              ? '🎮 已連接藍牙手把（左類比移動・A/X 施放大絕）'
+              ? '🎮 已連接藍牙手把（左類比移動・A/X 大絕・B/R1 相位反射）'
               : '🎮 手把已斷線，切回鍵盤／觸控'
           );
         }
@@ -224,6 +228,17 @@ export class GameEngine {
     s.boss = null;
     s.miniBoss = null;
     s.miniBossSpawned = false;
+    s.dynamicEvent25Done = false;
+    s.dynamicEvent75Done = false;
+    s.dynamicEventLastType = null;
+    s.eventBannerTitle = '';
+    s.eventBannerSub = '';
+    s.eventBannerColor = '#fbbf24';
+    s.eventBannerTimer = 0;
+    s.aceSquadActive = false;
+    s.aceSquadRemaining = 0;
+    s.aceSquadTotal = 0;
+    s.aceSquadKills = 0;
     s.lightningArcs = [];
     s.bossArcs = [];
     s.scheduledEvents = [];
@@ -270,6 +285,13 @@ export class GameEngine {
         shootCd: 0,
         subCd: 0.3,
         orbitAngle: 0,
+        reflectCd: 0,
+        reflectMaxCd: 5.0,
+        reflectTimer: 0,
+        reflectMaxTimer: 0.6,
+        reflectRadius: 130,
+        reflectFlash: 0,
+        reflectUltGranted: false,
       };
     } else {
       s.player.maxHp = shipMaxHp;
@@ -277,6 +299,10 @@ export class GameEngine {
       s.player.prevY = s.player.y;
       s.player.thrustBoost = 0;
       s.player.muzzleFlashTimer = 0;
+      s.player.reflectCd = 0;
+      s.player.reflectTimer = 0;
+      s.player.reflectFlash = 0;
+      s.player.reflectUltGranted = false;
       if (!isBossRush) {
         const healAmt = s.diffKey === 'hell' ? 1 : 2;
         s.player.hp = Math.min(shipMaxHp, s.player.hp + healAmt);
@@ -300,6 +326,7 @@ export class GameEngine {
     audioSys.syncBgmIntensity(s.feverTimer > 0, false);
     this.hooks?.onStageLoaded();
     this.hooks?.onSyncArmory();
+    this.hooks?.onUpdateReflectBtn?.();
   }
 
   togglePause(): boolean {
@@ -321,6 +348,19 @@ export class GameEngine {
   triggerPlayerUlt(): void {
     if (!this.state.running || this.state.paused) return;
     triggerUlt(this.state, this.pools, () => this.hooks?.onUpdateUltBtn());
+  }
+
+  triggerPlayerReflect(): void {
+    if (!this.state.running || this.state.paused) return;
+    const intent = this.input.getMoveIntent();
+    triggerPhaseReflect(
+      this.state,
+      this.pools,
+      intent.x,
+      intent.y,
+      () => this.hooks?.onUpdateUltBtn(),
+      () => this.hooks?.onUpdateReflectBtn?.()
+    );
   }
 
   cycleUlt(): void {
@@ -545,6 +585,7 @@ export class GameEngine {
 
     s.time += simDt;
     if (s.bannerTimer > 0) s.bannerTimer -= dt;
+    if (s.eventBannerTimer > 0) s.eventBannerTimer = Math.max(0, s.eventBannerTimer - dt);
     if (s.warningTimer > 0 && s.boss) s.warningTimer = Math.max(0, s.warningTimer - simDt);
     if (s.floatCd > 0) s.floatCd -= simDt;
     updateGrazeFeverTimers(s, simDt);
@@ -566,6 +607,17 @@ export class GameEngine {
     const p = s.player;
     if (p.invuln > 0) p.invuln -= simDt;
     if (p.muzzleFlashTimer > 0) p.muzzleFlashTimer = Math.max(0, p.muzzleFlashTimer - simDt);
+    if (p.reflectFlash > 0) p.reflectFlash = Math.max(0, p.reflectFlash - dt);
+    const hadReflectState = p.reflectCd > 0 || p.reflectTimer > 0;
+    if (p.reflectTimer > 0) p.reflectTimer = Math.max(0, p.reflectTimer - simDt);
+    if (p.reflectCd > 0) p.reflectCd = Math.max(0, p.reflectCd - dt);
+    if (hadReflectState) {
+      this.reflectUiSyncCd -= dt;
+      if (this.reflectUiSyncCd <= 0 || (p.reflectCd <= 0 && p.reflectTimer <= 0)) {
+        this.reflectUiSyncCd = 0.08;
+        this.hooks?.onUpdateReflectBtn?.();
+      }
+    }
     p.orbitAngle += simDt * 3.6;
 
     const kSpd = 380 * (1 + saveSys.getUpg('spd') * 0.04);

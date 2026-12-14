@@ -1,13 +1,22 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { PRIMARY_ORDER, SECONDARY_ORDER } from '../config/weapons';
-import { currentStage, type GameState } from '../game/gameState';
+import { currentStage, showBanner, triggerRadialImpactFlash, type GameState } from '../game/gameState';
 import { audioSys } from '../systems/audioSystem';
 import { trackBountyEnemyKill } from '../systems/bountySystem';
-import { addScore, addUltCharge, getAtkMul, registerComboKill } from '../systems/grazeFeverSystem';
+import {
+  activateFeverOverdrive,
+  addScore,
+  addUltCharge,
+  getAtkMul,
+  registerComboKill,
+} from '../systems/grazeFeverSystem';
 import { handleChipOnEnemyKill } from '../systems/tacticalChipSystem';
 import {
+  spawnBigExplosion,
   spawnEnemyBullet,
   spawnExplosion,
+  spawnFloatText,
+  spawnShockwave,
   type EnemyEntity,
   type EnemyType,
   type GamePools,
@@ -19,7 +28,8 @@ export function spawnEnemy(
   type: EnemyType,
   y: number,
   extraVx = 0,
-  fromLeft = false
+  fromLeft = false,
+  aceSlot = 0
 ): void {
   const stScale = 1 + state.stageIdx * 0.09;
   pools.enemies.spawn((e) => {
@@ -39,6 +49,8 @@ export function spawnEnemy(
     e.ghostX = e.x;
     e.ghostY = e.y;
     e.ghostAlpha = 0;
+    e.escapeTimer = 0;
+    e.aceSlot = aceSlot;
 
     if (type === 'scout') {
       e.sizeClass = 'small';
@@ -130,8 +142,127 @@ export function spawnEnemy(
       e.vx = -125;
       e.vy = 0;
       e.shootCd = 99;
+    } else if (type === 'golden_vault') {
+      e.sizeClass = 'medium';
+      e.w = 88;
+      e.h = 52;
+      e.hp = Math.round(54 * stScale);
+      e.maxHp = e.hp;
+      e.vx = -230;
+      e.vy = 0;
+      e.shootCd = 99;
+      e.escapeTimer = 10.0;
+    } else if (type === 'ace_elite') {
+      e.sizeClass = 'medium';
+      e.w = 52;
+      e.h = 38;
+      e.hp = Math.round(24 * stScale);
+      e.maxHp = e.hp;
+      e.vx = -220;
+      e.vy = 0;
+      e.shootCd = 0.85 + aceSlot * 0.22;
     }
   });
+}
+
+/**
+ * Triggers rewards for Dynamic Stage Event enemies (safe to invoke from normal kills AND Ultimates).
+ */
+export function handleDynamicEventEnemyKill(
+  state: GameState,
+  pools: GamePools,
+  e: EnemyEntity,
+  onUltChanged?: () => void
+): boolean {
+  if (e.type === 'golden_vault') {
+    triggerRadialImpactFlash(state, e.x, e.y, '#fde047', 0.36, 18, 0.065, 0.026);
+    spawnBigExplosion(pools, e.x, e.y, '#fbbf24', 1.35);
+    spawnShockwave(pools, e.x, e.y, 210, '#fde047');
+    audioSys.subBassBoom(0.95);
+    audioSys.powerup();
+    addScore(state, 2800 + state.stageIdx * 250);
+    addUltCharge(state, 28, onUltChanged);
+
+    // Massive golden coin rain (24 coins!)
+    for (let i = 0; i < 24; i++) {
+      const a = ((Math.PI * 2) / 24) * i + (Math.random() - 0.5) * 0.25;
+      const spd = 130 + Math.random() * 210;
+      pools.items.spawn((it) => {
+        it.x = e.x;
+        it.y = e.y;
+        it.vx = Math.cos(a) * spd;
+        it.vy = Math.sin(a) * spd;
+        it.type = 'G';
+        it.subIdx = 0;
+        it.cycleTimer = 0;
+        it.t = 0;
+      });
+    }
+
+    // Weapon upgrade chip drop!
+    pools.items.spawn((it) => {
+      it.x = e.x;
+      it.y = e.y;
+      it.vx = -36;
+      it.vy = 0;
+      it.type = 'U';
+      it.subIdx = 0;
+      it.cycleTimer = 0;
+      it.t = 0;
+    });
+
+    spawnFloatText(pools, e.x, e.y - 22, '💰 金庫擊破! 海量金幣＋UP+晶片!', '#fde047', 1.35);
+    showBanner(state, '💰 黃金運輸機擊破！爆出海量金幣雨與武器升級晶片！');
+    return true;
+  }
+
+  if (e.type === 'ace_elite') {
+    spawnBigExplosion(pools, e.x, e.y, '#fbbf24', 0.92);
+    addScore(state, 900 + state.stageIdx * 120);
+    addUltCharge(state, 16, onUltChanged);
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 110 + Math.random() * 110;
+      pools.items.spawn((it) => {
+        it.x = e.x;
+        it.y = e.y;
+        it.vx = Math.cos(a) * spd;
+        it.vy = Math.sin(a) * spd;
+        it.type = 'G';
+        it.subIdx = 0;
+        it.cycleTimer = 0;
+        it.t = 0;
+      });
+    }
+
+    if (state.aceSquadActive) {
+      state.aceSquadKills++;
+      state.aceSquadRemaining = Math.max(0, state.aceSquadRemaining - 1);
+      if (state.aceSquadKills >= state.aceSquadTotal && state.aceSquadTotal > 0) {
+        state.aceSquadActive = false;
+        triggerRadialImpactFlash(state, state.player.x, state.player.y, '#fde047', 0.4, 18, 0.06, 0.03);
+        spawnShockwave(pools, state.player.x, state.player.y, 240, '#fde047');
+        spawnFloatText(pools, state.player.x, state.player.y - 32, '🔥 ACE SQUAD WIPED! FEVER!', '#fde047', 1.4);
+        activateFeverOverdrive(
+          state,
+          3.5,
+          '🔥 王牌小隊全滅！立即推進 FEVER 超頻狀態（火力加速＋分數 1.5x）！'
+        );
+      } else {
+        spawnFloatText(
+          pools,
+          e.x,
+          e.y - 16,
+          `★ ACE 擊墜 (${state.aceSquadKills}/${state.aceSquadTotal})`,
+          '#fde047',
+          1.15
+        );
+      }
+    }
+    return true;
+  }
+
+  return false;
 }
 
 export function applyDamageToEnemy(
@@ -169,7 +300,13 @@ export function applyDamageToEnemy(
     if (e.type === 'bomber' || e.type === 'carrier_mid') state.shake = 7;
 
     // S9 極地冰原專屬機制：敵機擊毀時炸裂成放射狀冰刺碎片！
-    if (theme === 'glacier' && e.type !== 'supply' && e.x > 160 && e.x < CANVAS_W - 20) {
+    if (
+      theme === 'glacier' &&
+      e.type !== 'supply' &&
+      e.type !== 'golden_vault' &&
+      e.x > 160 &&
+      e.x < CANVAS_W - 20
+    ) {
       const shards = isMed ? 6 : 4;
       const spd = 205 * state.diff.bulletSpeedMul;
       for (let i = 0; i < shards; i++) {
@@ -197,6 +334,12 @@ export function applyDamageToEnemy(
       (other, novaDmg) => applyDamageToEnemy(state, pools, other, novaDmg, 0, 0, onUltChanged, false),
       allowNova
     );
+
+    // Dynamic Stage Event special rewards
+    if (handleDynamicEventEnemyKill(state, pools, e, onUltChanged)) {
+      return;
+    }
+
     addScore(state, e.type === 'bomber' ? 850 : isMed ? 450 : 150);
     addUltCharge(state, e.type === 'bomber' ? 24 : isMed ? 15 : 6, onUltChanged);
 
@@ -295,7 +438,13 @@ export function updateEnemies(
     }
 
     // S3 霓虹都會 / S10 超維裂隙：週期性瞬移折躍，留下發光殘影！
-    if ((theme === 'cyber' || theme === 'rift') && e.type !== 'supply' && e.x > 210 && e.x < CANVAS_W - 60) {
+    if (
+      (theme === 'cyber' || theme === 'rift') &&
+      e.type !== 'supply' &&
+      e.type !== 'golden_vault' &&
+      e.x > 210 &&
+      e.x < CANVAS_W - 60
+    ) {
       e.phaseCd -= dt * shockMul;
       if (e.phaseCd <= 0) {
         e.ghostX = e.x;
@@ -338,18 +487,76 @@ export function updateEnemies(
       }
     } else if (e.type === 'drone') {
       e.vy = Math.cos(e.t * 5) * 130;
+    } else if (e.type === 'golden_vault') {
+      // 【黃金運輸機攔截】：高速閃耀穿梭空域，10 秒倒數結束後加速撤離！
+      e.escapeTimer -= dt;
+      if (e.escapeTimer > 0) {
+        const targetX = CANVAS_W * 0.56 + Math.cos(e.t * 1.45) * 235;
+        const targetY = CANVAS_H * 0.5 + Math.sin(e.t * 2.55) * 175;
+        e.vx = (targetX - e.x) * 3.6;
+        e.vy = (targetY - e.y) * 3.8;
+        if (Math.random() < 0.35) {
+          spawnExplosion(pools, e.x + 36, e.y + (Math.random() - 0.5) * 18, 1, '#fde047', 65);
+        }
+      } else {
+        e.vx = -460;
+        e.vy = Math.sin(e.t * 6) * 40;
+      }
+    } else if (e.type === 'ace_elite') {
+      // 【王牌小隊伏擊】：3 架黃金精英戰機協同上下夾擊與機動包圍
+      const slot = e.aceSlot % 3;
+      if (e.t < 12.5) {
+        const anchorX =
+          slot === 2
+            ? CANVAS_W * 0.56 + Math.cos(e.t * 2.1) * 110
+            : CANVAS_W * 0.72 + Math.sin(e.t * 1.9 + slot * Math.PI) * 90;
+        const offsetY = slot === 0 ? -135 : slot === 1 ? 135 : 0;
+        const targetY = Math.max(
+          54,
+          Math.min(CANVAS_H - 54, p.y + offsetY + Math.sin(e.t * 3.1 + slot * 2.1) * 58)
+        );
+        e.vx = (anchorX - e.x) * 2.8;
+        e.vy = (targetY - e.y) * 2.8;
+      } else {
+        e.vx = -290;
+        e.vy = 0;
+      }
     }
 
     e.x += e.vx * dt * shockMul;
     e.y += e.vy * dt * shockMul;
     e.y = Math.max(28, Math.min(CANVAS_H - 28, e.y));
     if (e.x < -100 || e.x > CANVAS_W + 120) {
+      if (e.type === 'golden_vault' && e.escapeTimer <= 0) {
+        showBanner(state, '💨 黃金運輸機已超速脫離戰區！');
+      } else if (e.type === 'ace_elite' && state.aceSquadActive) {
+        state.aceSquadRemaining = Math.max(0, state.aceSquadRemaining - 1);
+        if (state.aceSquadRemaining <= 0) {
+          state.aceSquadActive = false;
+        }
+      }
       e.active = false;
       return;
     }
 
     e.shootCd -= dt * state.diff.fireRateMul * shockMul;
-    if (e.type === 'sniper') {
+    if (e.type === 'ace_elite' && e.shootCd <= 0 && e.x < CANVAS_W - 24 && e.x > 30) {
+      const ang = Math.atan2(p.y - e.y, p.x - e.x);
+      const spd = 285 * state.diff.bulletSpeedMul;
+      [-0.2, 0, 0.2].forEach((da) =>
+        spawnEnemyBullet(pools, {
+          x: e.x - 20,
+          y: e.y,
+          vx: Math.cos(ang + da) * spd,
+          vy: Math.sin(ang + da) * spd,
+          r: 6.4,
+          color: '#fde047',
+          shape: 'diamond',
+          rot: ang + da,
+        })
+      );
+      e.shootCd = 1.45;
+    } else if (e.type === 'sniper') {
       if (e.aimTimer > 0) {
         e.aimTimer -= dt;
         if (e.aimTimer <= 0) {

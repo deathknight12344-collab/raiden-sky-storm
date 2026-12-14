@@ -124,6 +124,139 @@ export function drawEnemy(
     return;
   }
 
+  if (e.type === 'golden_vault') {
+    // 【黃金運輸機攔截】：高速閃耀裝甲金庫機＋倒數計時
+    const shimmer = 0.72 + 0.28 * Math.sin(e.t * 14);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    drawGlowSprite(c, '#fde047', 0, 0, 62, 0.52 * shimmer);
+    c.restore();
+
+    drawEnemyThruster(c, 42, -13, 24, 5.5, '#fde047', e.t);
+    drawEnemyThruster(c, 42, 13, 24, 5.5, '#fb923c', e.t);
+
+    // Heavy armored golden vault hull
+    const hullGrad = c.createLinearGradient(-44, -26, 44, 26);
+    hullGrad.addColorStop(0, flash ? '#ffffff' : '#fef08a');
+    hullGrad.addColorStop(0.5, flash ? '#ffffff' : '#eab308');
+    hullGrad.addColorStop(1, flash ? '#ffffff' : '#854d0e');
+    c.fillStyle = hullGrad;
+    c.strokeStyle = '#fef9c3';
+    c.lineWidth = 2.4;
+    c.beginPath();
+    c.moveTo(-44, 0);
+    c.lineTo(-26, -24);
+    c.lineTo(34, -22);
+    c.lineTo(44, -10);
+    c.lineTo(44, 10);
+    c.lineTo(34, 22);
+    c.lineTo(-26, 24);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // Inner vault safe door & rivets
+    c.fillStyle = flash ? '#ffffff' : '#713f12';
+    c.beginPath();
+    c.roundRect(-20, -14, 46, 28, 5);
+    c.fill();
+    c.strokeStyle = '#fde047';
+    c.lineWidth = 1.6;
+    c.stroke();
+
+    // Spinning golden vault crest
+    c.save();
+    c.translate(3, 0);
+    c.fillStyle = '#fde047';
+    c.font = 'bold 17px sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('🪙', 0, 1);
+    c.restore();
+
+    // HP Bar + 10s Escape Countdown
+    const bw = 72;
+    const by = -35;
+    c.fillStyle = 'rgba(0,0,0,0.75)';
+    c.fillRect(-bw / 2, by, bw, 6);
+    c.fillStyle = '#fde047';
+    c.fillRect(-bw / 2, by, bw * Math.max(0, e.hp / e.maxHp), 6);
+    c.strokeStyle = '#fef9c3';
+    c.lineWidth = 1;
+    c.strokeRect(-bw / 2, by, bw, 6);
+
+    c.fillStyle = e.escapeTimer < 3 ? '#f87171' : '#fef08a';
+    c.font = 'bold 11px sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'bottom';
+    c.fillText(`💰 黃金金庫 ${Math.max(0, e.escapeTimer).toFixed(1)}s`, 0, by - 3);
+    c.restore();
+    return;
+  }
+
+  if (e.type === 'ace_elite') {
+    // 【王牌小隊伏擊】：帶閃耀金色光環的精英包夾戰機
+    const pulse = Math.sin(e.t * 14) * 3;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    drawGlowSprite(c, '#fbbf24', 0, 0, 42 + pulse, 0.56);
+    // Rotating golden aura ring
+    c.rotate(e.t * 4.5);
+    c.strokeStyle = '#fde047';
+    c.lineWidth = 2.4;
+    c.setLineDash([12, 8]);
+    c.beginPath();
+    c.arc(0, 0, 30 + pulse * 0.4, 0, Math.PI * 2);
+    c.stroke();
+    c.setLineDash([]);
+    c.restore();
+
+    drawEnemyThruster(c, 22, -8, 19, 3.8, '#fde047', e.t);
+    drawEnemyThruster(c, 22, 8, 19, 3.8, '#fb923c', e.t);
+
+    // Sleek crimson-gold swept-wing ace interceptor chassis
+    c.fillStyle = flash ? '#ffffff' : '#7c2d12';
+    c.strokeStyle = '#fde047';
+    c.lineWidth = 2.2;
+    c.beginPath();
+    c.moveTo(-28, 0);
+    c.lineTo(-4, -10);
+    c.lineTo(14, -22);
+    c.lineTo(24, -14);
+    c.lineTo(16, 0);
+    c.lineTo(24, 14);
+    c.lineTo(14, 22);
+    c.lineTo(-4, 10);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    c.fillStyle = flash ? '#ffffff' : '#f59e0b';
+    c.beginPath();
+    c.moveTo(-20, 0);
+    c.lineTo(8, -8);
+    c.lineTo(12, 0);
+    c.lineTo(8, 8);
+    c.closePath();
+    c.fill();
+    drawEnemyCore(c, -8, 0, 4.4, '#fef08a');
+
+    // HP Bar + ACE tag
+    const bw = 46;
+    const by = -28;
+    c.fillStyle = 'rgba(0,0,0,0.72)';
+    c.fillRect(-bw / 2, by, bw, 5);
+    c.fillStyle = '#fde047';
+    c.fillRect(-bw / 2, by, bw * Math.max(0, e.hp / e.maxHp), 5);
+    c.fillStyle = '#fef08a';
+    c.font = 'bold 10px sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'bottom';
+    c.fillText('★ ACE', 0, by - 2);
+    c.restore();
+    return;
+  }
+
   const isMed = e.sizeClass === 'medium';
   const baseFill = flash ? '#ffffff' : es.dark;
   const topFill = flash ? '#ffffff' : es.body;

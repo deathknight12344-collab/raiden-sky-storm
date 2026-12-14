@@ -155,6 +155,45 @@ export class GameRenderer {
         ctx.restore();
       }
 
+      // Phase Reflect Tactical Energy Shield Field (radius 130px, 0.6s active window)
+      if (p.reflectTimer > 0) {
+        const ratio = Math.max(0, Math.min(1, p.reflectTimer / Math.max(0.05, p.reflectMaxTimer)));
+        const fieldR = p.reflectRadius;
+        const flashBoost = p.reflectFlash > 0 ? Math.min(1, p.reflectFlash / 0.22) : 0;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const domeGrad = ctx.createRadialGradient(p.x, p.y, fieldR * 0.22, p.x, p.y, fieldR);
+        domeGrad.addColorStop(0, `rgba(34,211,238,${(0.06 + flashBoost * 0.16).toFixed(3)})`);
+        domeGrad.addColorStop(0.72, `rgba(56,189,248,${(0.18 + flashBoost * 0.24).toFixed(3)})`);
+        domeGrad.addColorStop(1, `rgba(165,243,252,${(0.45 * ratio + flashBoost * 0.35).toFixed(3)})`);
+        ctx.fillStyle = domeGrad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, fieldR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer crisp 130px perimeter ring
+        drawAdditiveRing(ctx, p.x, p.y, fieldR, flashBoost > 0.2 ? '#fef08a' : '#22d3ee', 3.4, 0.85 * ratio + 0.15);
+        // Inner counter-rotating phase arcs
+        ctx.translate(p.x, p.y);
+        ctx.rotate(state.time * 7.5);
+        ctx.strokeStyle = `rgba(103,232,249,${(0.72 * ratio + 0.2).toFixed(3)})`;
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([28, 18]);
+        ctx.beginPath();
+        ctx.arc(0, 0, fieldR - 7, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.rotate(-state.time * 13.0);
+        ctx.strokeStyle = `rgba(224,242,254,${(0.6 * ratio).toFixed(3)})`;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([14, 16]);
+        ctx.beginPath();
+        ctx.arc(0, 0, fieldR * 0.68, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
       if (p.invuln <= 0 || Math.floor(state.time * 20) % 2 === 0) {
         drawPlayerShip(
           ctx,
