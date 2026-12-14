@@ -2,7 +2,9 @@ import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { PRIMARY_ORDER, SECONDARY_ORDER } from '../config/weapons';
 import { currentStage, type GameState } from '../game/gameState';
 import { audioSys } from '../systems/audioSystem';
+import { trackBountyEnemyKill } from '../systems/bountySystem';
 import { addScore, addUltCharge, getAtkMul, registerComboKill } from '../systems/grazeFeverSystem';
+import { handleChipOnEnemyKill } from '../systems/tacticalChipSystem';
 import {
   spawnEnemyBullet,
   spawnExplosion,
@@ -139,7 +141,8 @@ export function applyDamageToEnemy(
   dmg: number,
   burn = 0,
   shock = 0,
-  onUltChanged?: () => void
+  onUltChanged?: () => void,
+  allowNova = true
 ): void {
   e.hp -= dmg * getAtkMul(state);
   e.hitFlash = 0.08;
@@ -185,6 +188,15 @@ export function applyDamageToEnemy(
     }
 
     registerComboKill(state);
+    trackBountyEnemyKill(state);
+    handleChipOnEnemyKill(
+      state,
+      pools,
+      e.x,
+      e.y,
+      (other, novaDmg) => applyDamageToEnemy(state, pools, other, novaDmg, 0, 0, onUltChanged, false),
+      allowNova
+    );
     addScore(state, e.type === 'bomber' ? 850 : isMed ? 450 : 150);
     addUltCharge(state, e.type === 'bomber' ? 24 : isMed ? 15 : 6, onUltChanged);
 

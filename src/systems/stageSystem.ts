@@ -1,6 +1,7 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { spawnBoss } from '../entities/boss';
 import { spawnEnemy } from '../entities/enemy';
+import { spawnMiniBoss } from '../entities/miniBoss';
 import { spawnEnemyBullet, spawnExplosion, type GamePools } from '../entities/pools';
 import { currentStage, scheduleEvent, type GameState } from '../game/gameState';
 import { audioSys } from './audioSystem';
@@ -306,6 +307,18 @@ export function updateCurrentStage(state: GameState, pools: GamePools, dt: numbe
   const dur = st.duration;
   const wLen = dur / 4;
   state.stageElapsed = Math.min(dur, state.stageElapsed + dt);
+
+  // Mid-stage 50% progress Bounty Elite Warship (Mini-Boss)
+  if (
+    state.mode === 'campaign' &&
+    !state.miniBossSpawned &&
+    !state.miniBoss &&
+    state.stageElapsed >= dur * 0.5
+  ) {
+    state.miniBossSpawned = true;
+    spawnMiniBoss(state);
+  }
+
   state.waveTimer += dt;
   state.waveSubTimer -= dt;
   const pace = Math.max(0.68, 1 - state.stageIdx * 0.04);

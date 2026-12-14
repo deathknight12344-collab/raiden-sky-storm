@@ -9,7 +9,8 @@ export type PlayerBulletType =
   | 'nuke_m'
   | 'pod_shot'
   | 'diag'
-  | 'rear';
+  | 'rear'
+  | 'drone_bolt';
 
 export type EnemyBulletShape = 'orb' | 'diamond' | 'star' | 'slash' | 'gravity';
 
@@ -26,7 +27,7 @@ export type EnemyType =
   | 'supply';
 
 export type EnemySizeClass = 'small' | 'medium' | 'special';
-export type ItemType = 'W' | 'S' | 'B' | 'H' | 'C' | 'G';
+export type ItemType = 'W' | 'S' | 'B' | 'H' | 'C' | 'G' | 'U';
 export type HazardType =
   | 'mine'
   | 'lava'
@@ -38,7 +39,7 @@ export type HazardType =
   | 'gear';
 export type HazardPhase = 'warn' | 'active' | 'erupt' | 'fire';
 export type ParticleKind = 'glow' | 'spark' | 'smoke';
-export type BulletHitTargetId = number | 'BOSS' | 'TURRET_0' | 'TURRET_1';
+export type BulletHitTargetId = number | 'BOSS' | 'TURRET_0' | 'TURRET_1' | 'MINIBOSS';
 
 export interface PlayerBullet extends Poolable {
   x: number;

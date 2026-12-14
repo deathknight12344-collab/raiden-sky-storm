@@ -1,7 +1,15 @@
 import { spawnExplosion, type EnemyBullet, type GamePools } from '../entities/pools';
 import { showBanner, type GameState } from '../game/gameState';
 import { audioSys } from './audioSystem';
+import { trackBountyCombo, trackBountyGraze } from './bountySystem';
 import { saveSys } from './saveSystem';
+import {
+  getChipFeverDuration,
+  getChipFeverInterval,
+  getChipGrazeRadiusBonus,
+  getChipGrazeRewardMul,
+  getChipUltChargeMul,
+} from './tacticalChipSystem';
 
 export function getComboMul(state: GameState): number {
   return (1 + Math.min(3.0, Math.floor(state.combo / 5) * 0.25)) * (state.feverTimer > 0 ? 1.5 : 1.0);
@@ -34,7 +42,8 @@ export function addUltCharge(
     amount *
     state.diff.ultGainMul *
     (1 + saveSys.getUpg('ult') * 0.08) *
-    (state.selectedShip === 'violet' ? 1.4 : 1.0);
+    (state.selectedShip === 'violet' ? 1.4 : 1.0) *
+    getChipUltChargeMul(state);
   while (p.ultCharge >= 100 && p.ultStocks < p.maxUltStocks) {
     p.ultCharge -= 100;
     p.ultStocks++;
@@ -49,11 +58,15 @@ export function addUltCharge(
 export function registerComboKill(state: GameState): void {
   state.combo++;
   state.comboTimer = state.selectedShip === 'violet' ? 5.0 : 3.2;
-  if (state.combo > 0 && state.combo % 25 === 0) {
-    state.feverTimer = 6.0;
+  trackBountyCombo(state);
+
+  const feverStep = getChipFeverInterval(state);
+  if (state.combo > 0 && state.combo % feverStep === 0) {
+    const dur = getChipFeverDuration(state);
+    state.feverTimer = Math.max(state.feverTimer, dur);
     audioSys.powerup();
     audioSys.syncBgmIntensity(true, Boolean(state.boss && !state.boss.dying && state.boss.berserk));
-    showBanner(state, '🔥 FEVER OVERDRIVE！6秒火力加速＋分數 1.5x！');
+    showBanner(state, `🔥 FEVER OVERDRIVE！${Math.round(dur)}秒火力加速＋分數 1.5x！`);
   }
 }
 
@@ -68,8 +81,13 @@ export function updateGrazeFeverTimers(state: GameState, dt: number): void {
   }
 }
 
-export function getGrazeRadius(bulletRadius: number): number {
-  return bulletRadius + 28 + saveSys.getUpg('spd') * 2;
+export function getGrazeRadius(bulletRadius: number, state?: GameState): number {
+  return (
+    bulletRadius +
+    28 +
+    saveSys.getUpg('spd') * 2 +
+    (state ? getChipGrazeRadiusBonus(state) : 0)
+  );
 }
 
 export function triggerBulletGraze(
@@ -83,8 +101,11 @@ export function triggerBulletGraze(
   state.grazeCount++;
   state.stageGrazeCount++;
   state.grazeFlash = 0.16;
-  addScore(state, 50);
-  addUltCharge(state, state.selectedShip === 'valkyrie' ? 4.6 : 3.5, onUltChanged);
+  const rewardMul = getChipGrazeRewardMul(state);
+  addScore(state, Math.round(50 * rewardMul));
+  addUltCharge(state, (state.selectedShip === 'valkyrie' ? 4.6 : 3.5) * rewardMul, onUltChanged);
+  trackBountyGraze(state);
   spawnExplosion(pools, (p.x + bullet.x) / 2, (p.y + bullet.y) / 2, 3, '#7dd3fc', 120);
   audioSys.graze();
 }
+

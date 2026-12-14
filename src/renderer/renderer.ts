@@ -1,6 +1,7 @@
 import { getOrbitPodPositions } from '../entities/player';
 import type { GamePools } from '../entities/pools';
 import type { BackgroundProps, GameState } from '../game/gameState';
+import { getTacticalDronePositions } from '../systems/tacticalChipSystem';
 import { drawBackground, drawForegroundAtmosphere } from './backgroundRenderer';
 import { drawBossDreadnought } from './bossRenderer';
 import {
@@ -16,6 +17,7 @@ import {
 } from './effectsRenderer';
 import { drawEnemy } from './enemyRenderer';
 import { drawAdditiveRing, drawGlowSprite, drawMuzzleFlash } from './glowCache';
+import { drawMiniBoss } from './miniBossRenderer';
 import { drawPlayerAfterimage, drawPlayerShip } from './shipRenderer';
 
 export class GameRenderer {
@@ -39,6 +41,9 @@ export class GameRenderer {
     drawPlayerBullets(ctx, pools);
 
     pools.enemies.forEachActive((e) => drawEnemy(ctx, state, e));
+    if (state.miniBoss) {
+      drawMiniBoss(ctx, state, state.miniBoss);
+    }
     if (state.boss) {
       drawBossDreadnought(ctx, state, state.boss);
     }
@@ -49,6 +54,33 @@ export class GameRenderer {
       // Dynamic afterimages trailing behind the fighter during high-speed / FEVER
       for (let i = 0; i < state.afterimages.length; i++) {
         drawPlayerAfterimage(ctx, state.selectedShip, state.afterimages[i]);
+      }
+
+      // Autonomous Tactical Drone Squad wingmen (from 【無人機編隊】 chip)
+      const drones = getTacticalDronePositions(state);
+      for (const drone of drones) {
+        ctx.save();
+        ctx.translate(drone.x, drone.y);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        drawGlowSprite(ctx, '#38bdf8', 0, 0, 18, 0.72);
+        ctx.restore();
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(-6, -7);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-6, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.arc(2, 0, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       if (p.secondary === 'orbit') {

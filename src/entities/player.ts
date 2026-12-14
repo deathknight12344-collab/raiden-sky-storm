@@ -15,8 +15,16 @@ import {
   triggerBulletGraze,
 } from '../systems/grazeFeverSystem';
 import { saveSys } from '../systems/saveSystem';
+import {
+  getChipCoinMul,
+  getChipDodgeBonus,
+  getChipItemMagnetMul,
+  rollChipCrit,
+  tryTriggerChainLightning,
+} from '../systems/tacticalChipSystem';
 import { applyDamageToBoss, applyDamageToBossTurret } from './boss';
 import { applyDamageToEnemy } from './enemy';
+import { applyDamageToMiniBoss } from './miniBoss';
 import {
   spawnArmorHitFX,
   spawnExplosion,
@@ -118,6 +126,7 @@ export function firePrimaryWeapon(
     const maxTargets = 2 + lv;
     type TargetCandidate =
       | { kind: 'enemy'; ref: EnemyEntity; x: number; y: number; d: number }
+      | { kind: 'miniboss'; x: number; y: number; d: number }
       | { kind: 'boss'; x: number; y: number; d: number }
       | { kind: 'turret'; turretIdx: 0 | 1; x: number; y: number; d: number };
 
@@ -133,6 +142,15 @@ export function firePrimaryWeapon(
         });
       }
     });
+    if (state.miniBoss && !state.miniBoss.retreating) {
+      const mb = state.miniBoss;
+      candidates.push({
+        kind: 'miniboss',
+        x: mb.x,
+        y: mb.y,
+        d: Math.hypot(mb.x - p.x, mb.y - p.y),
+      });
+    }
     if (state.boss && !state.boss.dying) {
       const bs = state.boss;
       for (const turret of bs.turrets) {
@@ -161,7 +179,7 @@ export function firePrimaryWeapon(
     let prevY = p.y;
     const picked = candidates.slice(0, maxTargets);
     if (picked.length > 0) {
-      const dmg = 2.6 + lv * 0.72;
+      const baseDmg = 2.6 + lv * 0.72;
       for (const t of picked) {
         state.lightningArcs.push({
           x1: prevX,
@@ -170,14 +188,17 @@ export function firePrimaryWeapon(
           y2: t.y,
           life: 0.13,
         });
-        spawnArmorHitFX(pools, t.x, t.y, '#e879f9', 3);
+        const crit = rollChipCrit(state, pools, baseDmg, t.x, t.y);
+        spawnArmorHitFX(pools, t.x, t.y, crit.isCrit ? '#facc15' : '#e879f9', 3);
         spawnExplosion(pools, t.x, t.y, 2, '#c084fc', 110);
         if (t.kind === 'boss') {
-          applyDamageToBoss(state, dmg * 1.2, false, 0.1);
+          applyDamageToBoss(state, crit.dmg * 1.2, false, 0.1);
+        } else if (t.kind === 'miniboss') {
+          applyDamageToMiniBoss(state, pools, crit.dmg * 1.15, false, 0.1, onUltChanged);
         } else if (t.kind === 'turret') {
-          applyDamageToBossTurret(state, pools, t.turretIdx, dmg * 1.15, false, 0.1, onUltChanged);
+          applyDamageToBossTurret(state, pools, t.turretIdx, crit.dmg * 1.15, false, 0.1, onUltChanged);
         } else {
-          applyDamageToEnemy(state, pools, t.ref, dmg, 0, 1.8, onUltChanged);
+          applyDamageToEnemy(state, pools, t.ref, crit.dmg, 0, 1.8, onUltChanged);
         }
         prevX = t.x;
         prevY = t.y;
@@ -446,6 +467,19 @@ export function triggerUlt(
       e.active = false;
     });
     pools.hazards.clear();
+    if (state.miniBoss && !state.miniBoss.retreating) {
+      const ultMul = getUltDmgMul(state);
+      state.miniBoss.shield = 0;
+      state.miniBoss.stunTimer = 1.8;
+      applyDamageToMiniBoss(
+        state,
+        pools,
+        Math.round(state.miniBoss.maxHp * 0.25 * ultMul),
+        true,
+        0.4,
+        onUltChanged
+      );
+    }
     if (state.boss && !state.boss.dying) {
       const ultMul = getUltDmgMul(state);
       state.boss.shield = 0;
@@ -463,7 +497,8 @@ export function damagePlayer(
 ): void {
   const p = state.player;
   const defLv = saveSys.getUpg('def');
-  const dodgeRate = defLv * 0.03 + (state.selectedShip === 'emerald' ? 0.12 : 0);
+  const dodgeRate =
+    defLv * 0.03 + (state.selectedShip === 'emerald' ? 0.12 : 0) + getChipDodgeBonus(state);
   if (dodgeRate > 0 && Math.random() < dodgeRate) {
     p.invuln = 0.9;
     audioSys.shieldBlock();
@@ -508,6 +543,17 @@ export function updateActiveUlt(
           addScore(state, e.sizeClass === 'medium' ? 500 : 150);
           e.active = false;
         });
+        if (state.miniBoss && !state.miniBoss.retreating) {
+          state.miniBoss.shield = 0;
+          applyDamageToMiniBoss(
+            state,
+            pools,
+            78 * getUltDmgMul(state),
+            true,
+            0.35,
+            onUltChanged
+          );
+        }
         if (state.boss && !state.boss.dying) {
           state.boss.shield = 0;
           applyDamageToBoss(state, 115 * getUltDmgMul(state), true);
@@ -548,6 +594,12 @@ export function updateActiveUlt(
           applyDamageToEnemy(state, pools, e, 14, 0, 0, onUltChanged);
         }
       });
+      if (state.miniBoss && !state.miniBoss.retreating) {
+        const mb = state.miniBoss;
+        if (mb.x > p.x && Math.abs(mb.y - p.y) < beamHalfH + mb.h * 0.5) {
+          applyDamageToMiniBoss(state, pools, 4.5 * getUltDmgMul(state), true, 0.2, onUltChanged);
+        }
+      }
       if (state.boss && !state.boss.dying) {
         const bs = state.boss;
         for (const turret of bs.turrets) {
@@ -587,9 +639,17 @@ export function updatePlayerBullets(
   onUltChanged: () => void
 ): void {
   const p = state.player;
+  const chainCallbacks = {
+    damageEnemy: (enemy: EnemyEntity, dmg: number, shock: number) =>
+      applyDamageToEnemy(state, pools, enemy, dmg, 0, shock, onUltChanged),
+    damageMiniBoss: (dmg: number) =>
+      applyDamageToMiniBoss(state, pools, dmg, false, 0, onUltChanged),
+    damageBoss: (dmg: number) => applyDamageToBoss(state, dmg, false, 0),
+  };
+
   pools.pBullets.forEachActive((b) => {
     b.life -= dt;
-    if (b.type === 'missile') {
+    if (b.type === 'missile' || b.type === 'drone_bolt') {
       let target: { x: number; y: number } | null = null;
       let minD = 999999;
       pools.enemies.forEachActive((e) => {
@@ -599,6 +659,13 @@ export function updatePlayerBullets(
           target = e;
         }
       });
+      if (state.miniBoss && !state.miniBoss.retreating) {
+        const d = (state.miniBoss.x - b.x) ** 2 + (state.miniBoss.y - b.y) ** 2;
+        if (d < minD) {
+          minD = d;
+          target = state.miniBoss;
+        }
+      }
       if (state.boss && !state.boss.dying) {
         const bs = state.boss;
         for (const turret of bs.turrets) {
@@ -617,12 +684,14 @@ export function updatePlayerBullets(
       }
       if (target) {
         const ang = Math.atan2(target.y - b.y, target.x - b.x);
-        b.vx += Math.cos(ang) * 1450 * dt;
-        b.vy += Math.sin(ang) * 1450 * dt;
+        const steer = b.type === 'drone_bolt' ? 1850 : 1450;
+        const maxSpd = b.type === 'drone_bolt' ? 680 : 580;
+        b.vx += Math.cos(ang) * steer * dt;
+        b.vy += Math.sin(ang) * steer * dt;
         const mag = Math.hypot(b.vx, b.vy);
-        if (mag > 580) {
-          b.vx = (b.vx / mag) * 580;
-          b.vy = (b.vy / mag) * 580;
+        if (mag > maxSpd) {
+          b.vx = (b.vx / mag) * maxSpd;
+          b.vy = (b.vy / mag) * maxSpd;
         }
       }
     }
@@ -644,6 +713,11 @@ export function updatePlayerBullets(
           applyDamageToEnemy(state, pools, other, b.dmg * 0.65, b.burn, 0, onUltChanged);
         }
       });
+      if (state.miniBoss && !state.miniBoss.retreating) {
+        if (Math.hypot(state.miniBoss.x - cx, state.miniBoss.y - cy) < b.aoe + 55) {
+          applyDamageToMiniBoss(state, pools, b.dmg * 0.6, false, b.pierceDef || 0, onUltChanged);
+        }
+      }
       if (state.boss && !state.boss.dying) {
         const bs = state.boss;
         for (const turret of bs.turrets) {
@@ -667,41 +741,70 @@ export function updatePlayerBullets(
       const hitH = e.h * 0.55 + (b.type === 'wave' ? b.r : b.r * 0.5);
       if (Math.abs(b.x - e.x) < hitW && Math.abs(b.y - e.y) < hitH) {
         const isPointBlank = b.type === 'vulcan' && Math.hypot(e.x - p.x, e.y - p.y) < 175;
-        applyDamageToEnemy(
-          state,
-          pools,
-          e,
-          isPointBlank ? b.dmg * 1.45 : b.dmg,
-          b.burn,
-          0,
-          onUltChanged
-        );
+        const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
+        const crit = rollChipCrit(state, pools, baseHitDmg, e.x, e.y, isPointBlank);
+        applyDamageToEnemy(state, pools, e, crit.dmg, b.burn, 0, onUltChanged);
         if (isPointBlank && state.floatCd <= 0) {
           spawnFloatText(pools, e.x, e.y, 'CRIT!', '#fb923c');
           state.floatCd = 0.14;
         }
+        tryTriggerChainLightning(state, pools, e.x, e.y, crit.dmg, e.id, chainCallbacks);
         if (b.pierce) {
           b.hitIds?.add(e.id);
-          spawnArmorHitFX(pools, e.x, e.y, b.color, 3);
+          spawnArmorHitFX(pools, e.x, e.y, crit.isCrit ? '#facc15' : b.color, 3);
         } else {
           b.active = false;
           if (b.aoe > 0) {
             triggerAoE(b.x, b.y);
             spawnArmorHitFX(pools, b.x, b.y, b.color, 5);
           } else {
-            spawnArmorHitFX(pools, b.x, b.y, isPointBlank ? '#f97316' : b.color, isPointBlank ? 6 : 4);
+            const fxColor = crit.isCrit ? '#facc15' : isPointBlank ? '#f97316' : b.color;
+            spawnArmorHitFX(pools, b.x, b.y, fxColor, crit.isCrit || isPointBlank ? 6 : 4);
             spawnExplosion(
               pools,
               b.x,
               b.y,
-              isPointBlank ? 3 : 2,
-              isPointBlank ? '#f97316' : b.color,
+              crit.isCrit || isPointBlank ? 3 : 2,
+              fxColor,
               95
             );
           }
         }
       }
     });
+
+    // 命中懸賞精英戰艦（Mini-Boss）
+    if (b.active && state.miniBoss && !state.miniBoss.retreating) {
+      const mb = state.miniBoss;
+      if (!(b.pierce && b.hitIds && b.hitIds.has('MINIBOSS'))) {
+        const hitW = mb.w * 0.48 + (b.type === 'wave' ? 10 : 0);
+        const hitH = mb.h * 0.48 + (b.type === 'wave' ? b.r : b.r * 0.5);
+        if (Math.abs(b.x - mb.x) < hitW && Math.abs(b.y - mb.y) < hitH) {
+          const isPointBlank = b.type === 'vulcan' && Math.hypot(mb.x - p.x, mb.y - p.y) < 195;
+          const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
+          const crit = rollChipCrit(state, pools, baseHitDmg, b.x, b.y, isPointBlank);
+          applyDamageToMiniBoss(state, pools, crit.dmg, false, b.pierceDef || 0, onUltChanged);
+          if (isPointBlank && state.floatCd <= 0) {
+            spawnFloatText(pools, b.x, b.y, 'CRIT!', '#fb923c');
+            state.floatCd = 0.16;
+          }
+          tryTriggerChainLightning(state, pools, b.x, b.y, crit.dmg, 'MINIBOSS', chainCallbacks);
+          if (b.pierce) {
+            b.hitIds?.add('MINIBOSS');
+            spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : b.color, 4);
+          } else {
+            b.active = false;
+            if (b.aoe > 0) {
+              triggerAoE(b.x, b.y);
+              spawnArmorHitFX(pools, b.x, b.y, b.color, 6);
+            } else {
+              spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : b.color, 5);
+              spawnExplosion(pools, b.x, b.y, 2, b.color, 100);
+            }
+          }
+        }
+      }
+    }
 
     // 命中發光毒孢
     if (b.active) {
@@ -746,15 +849,18 @@ export function updatePlayerBullets(
         const hitH = 26 + (b.type === 'wave' ? b.r * 0.6 : b.r * 0.45);
         if (Math.abs(b.x - tx) < 30 + (b.type === 'wave' ? 10 : 0) && Math.abs(b.y - ty) < hitH) {
           const isPointBlank = b.type === 'vulcan' && Math.hypot(tx - p.x, ty - p.y) < 210;
+          const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
+          const crit = rollChipCrit(state, pools, baseHitDmg, b.x, b.y, isPointBlank);
           applyDamageToBossTurret(
             state,
             pools,
             turret.id,
-            isPointBlank ? b.dmg * 1.45 : b.dmg,
+            crit.dmg,
             false,
             b.pierceDef || 0,
             onUltChanged
           );
+          tryTriggerChainLightning(state, pools, b.x, b.y, crit.dmg, null, chainCallbacks);
           if (b.pierce) {
             b.hitIds?.add(hitKey);
             spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 4);
@@ -778,12 +884,9 @@ export function updatePlayerBullets(
         const hitH = bs.h * 0.48 + (b.type === 'wave' ? b.r : 0);
         if (Math.abs(b.x - bs.x) < bs.w * 0.48 && Math.abs(b.y - bs.y) < hitH) {
           const isPointBlank = b.type === 'vulcan' && Math.hypot(bs.x - p.x, bs.y - p.y) < 210;
-          applyDamageToBoss(
-            state,
-            isPointBlank ? b.dmg * 1.45 : b.dmg,
-            false,
-            b.pierceDef || 0
-          );
+          const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
+          const crit = rollChipCrit(state, pools, baseHitDmg, b.x, b.y, isPointBlank);
+          applyDamageToBoss(state, crit.dmg, false, b.pierceDef || 0);
           if (state.floatCd <= 0) {
             if (isPointBlank) {
               spawnFloatText(pools, b.x, b.y, 'CRIT!', '#fb923c');
@@ -793,16 +896,17 @@ export function updatePlayerBullets(
               state.floatCd = 0.22;
             }
           }
+          tryTriggerChainLightning(state, pools, b.x, b.y, crit.dmg, 'BOSS', chainCallbacks);
           if (b.pierce) {
             b.hitIds?.add('BOSS');
-            spawnArmorHitFX(pools, b.x, b.y, b.color, 4);
+            spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : b.color, 4);
           } else {
             b.active = false;
             if (b.aoe > 0) {
               triggerAoE(b.x, b.y);
               spawnArmorHitFX(pools, b.x, b.y, b.color, 6);
             } else {
-              spawnArmorHitFX(pools, b.x, b.y, isPointBlank ? '#f97316' : b.color, 5);
+              spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : isPointBlank ? '#f97316' : b.color, 5);
               spawnExplosion(pools, b.x, b.y, 2, b.color, 100);
             }
           }
@@ -928,7 +1032,7 @@ export function updateEnemyBullets(
       if (dist < b.r + coreHitR) {
         b.active = false;
         onPlayerDamage();
-      } else if (!b.grazed && dist < getGrazeRadius(b.r)) {
+      } else if (!b.grazed && dist < getGrazeRadius(b.r, state)) {
         triggerBulletGraze(state, pools, b, onUltChanged);
       }
     }
@@ -943,6 +1047,7 @@ export function updateItems(
   onUltChanged: () => void
 ): void {
   const p = state.player;
+  const magnetRange = 105 * getChipItemMagnetMul(state);
   pools.items.forEachActive((it) => {
     it.t += dt;
     const dist = Math.hypot(p.x - it.x, p.y - it.y);
@@ -964,10 +1069,11 @@ export function updateItems(
       }
       it.y = Math.max(20, Math.min(CANVAS_H - 20, it.y));
     } else {
-      if (dist < 105) {
+      if (dist < magnetRange) {
         const ang = Math.atan2(p.y - it.y, p.x - it.x);
-        it.x += Math.cos(ang) * 170 * dt;
-        it.y += Math.sin(ang) * 170 * dt;
+        const pullSpd = it.type === 'U' ? 240 : 185;
+        it.x += Math.cos(ang) * pullSpd * dt;
+        it.y += Math.sin(ang) * pullSpd * dt;
       } else {
         it.x += it.vx * dt;
         it.y += Math.sin(it.t * 2.5) * 26 * dt;
@@ -993,12 +1099,35 @@ export function updateItems(
       if (it.type === 'C') {
         addScore(state, 120);
       } else if (it.type === 'G') {
-        saveSys.addCoins(5);
+        const gain = Math.max(1, Math.round(5 * getChipCoinMul(state)));
+        saveSys.addCoins(gain);
         addScore(state, 180);
         if (state.floatCd <= 0) {
-          spawnFloatText(pools, p.x, p.y - 22, '+5 🪙', '#fde047');
+          spawnFloatText(pools, p.x, p.y - 22, `+${gain} 🪙`, '#fde047');
           state.floatCd = 0.08;
         }
+      } else if (it.type === 'U') {
+        // 懸賞精英艦必掉：武器升級晶片
+        spawnShockwave(pools, p.x, p.y, 70, '#fde047');
+        if (p.weaponLv < 5) {
+          p.weaponLv += 1;
+          showBanner(
+            state,
+            `⚡ 武器升級晶片！${PRIMARY_WEAPONS[p.primary].name} 立即強化至 Lv.${p.weaponLv}！`
+          );
+          spawnFloatText(pools, p.x, p.y - 24, `WEAPON Lv.${p.weaponLv}!`, '#fde047');
+        } else {
+          const overclockCoins = Math.round(40 * getChipCoinMul(state));
+          saveSys.addCoins(overclockCoins);
+          addUltCharge(state, 100, onUltChanged);
+          showBanner(
+            state,
+            `⚡ 滿級超頻轉換！大絕滿能＋額外獲得 ${overclockCoins} 🪙 金幣！`
+          );
+          spawnFloatText(pools, p.x, p.y - 24, `OVERCLOCK +${overclockCoins}🪙`, '#fde047');
+        }
+        addScore(state, 1000);
+        onSyncArmory();
       } else if (it.type === 'W') {
         const wId = PRIMARY_ORDER[it.subIdx];
         if (p.primary === wId) {

@@ -6,10 +6,12 @@ import type {
   DifficultyConfig,
   DifficultyKey,
   GameMode,
+  MiniBossArchetype,
   PrimaryWeaponId,
   SecondaryWeaponId,
   ShipId,
   StageConfig,
+  TacticalChipId,
   UltId,
 } from './types';
 
@@ -125,6 +127,34 @@ export interface BossState {
   mirages: BossMirage[];
   portals: BossPortal[];
   turrets: [BossTurret, BossTurret];
+}
+
+export interface MiniBossState {
+  stageId: number;
+  name: string;
+  archetype: MiniBossArchetype;
+  color: string;
+  accent: string;
+  x: number;
+  y: number;
+  targetX: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  timeLeft: number;
+  maxTime: number;
+  entered: boolean;
+  retreating: boolean;
+  t: number;
+  fireCd: number;
+  altFireCd: number;
+  hitFlash: number;
+  shieldFlash: number;
+  stunTimer: number;
+  shieldBroken: boolean;
 }
 
 export type ActiveUlt =
@@ -244,6 +274,12 @@ export interface GameState {
   lightningArcs: LightningArc[];
   ultActive: ActiveUlt | null;
   boss: BossState | null;
+  miniBoss: MiniBossState | null;
+  miniBossSpawned: boolean;
+  tacticalChips: Partial<Record<TacticalChipId, number>>;
+  tacticalKillCounter: number;
+  droneShootCd: number;
+  pendingChipChoices: TacticalChipId[];
   player: PlayerState;
 }
 
@@ -354,6 +390,12 @@ export function createInitialGameState(): GameState {
     lightningArcs: [],
     ultActive: null,
     boss: null,
+    miniBoss: null,
+    miniBossSpawned: false,
+    tacticalChips: {},
+    tacticalKillCounter: 0,
+    droneShootCd: 0.4,
+    pendingChipChoices: [],
     player: {
       x: 140,
       y: CANVAS_H / 2,

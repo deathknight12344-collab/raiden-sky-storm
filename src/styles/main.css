@@ -275,6 +275,217 @@ h1 {
   border-color: #475569; background: rgba(30,41,59,0.5); color: #64748b; cursor: not-allowed;
 }
 
+/* Bounty Trigger Button & Notification Badge */
+.bounty-trigger-btn {
+  position: relative;
+  border-color: #38bdf8 !important;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.32), rgba(245, 158, 11, 0.28)) !important;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.notif-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px;
+  background: #ef4444; color: #ffffff; font-size: 10px; font-weight: bold;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.85);
+}
+
+/* Roguelike Tactical Chip 3-Pick-1 Overlay */
+.chip-select-box {
+  width: min(840px, 96vw);
+  background: rgba(7, 13, 28, 0.96);
+  border: 2px solid #38bdf8;
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: 0 0 38px rgba(56, 189, 248, 0.32);
+}
+.chip-select-header {
+  margin-bottom: 12px;
+}
+.chip-select-header h2 {
+  font-size: clamp(18px, 2.8vw, 24px);
+  color: #fde047;
+  letter-spacing: 2px;
+  text-shadow: 0 0 14px rgba(250, 204, 21, 0.55);
+  margin-bottom: 4px;
+}
+.chip-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+@media (max-width: 680px) {
+  .chip-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.tactical-chip-card {
+  display: flex; flex-direction: column; justify-content: space-between;
+  text-align: left;
+  padding: 13px 13px 12px;
+  border-radius: 12px;
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.92) 0%, rgba(12, 24, 50, 0.92) 100%);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  color: #f8fafc;
+}
+.tactical-chip-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 10px 26px rgba(56, 189, 248, 0.35);
+}
+.tactical-chip-card:active {
+  transform: scale(0.97);
+}
+.tactical-chip-card.rarity-epic {
+  border-color: rgba(192, 132, 252, 0.78);
+  background: linear-gradient(160deg, rgba(24, 16, 48, 0.94) 0%, rgba(15, 23, 42, 0.94) 100%);
+}
+.tactical-chip-card.rarity-legendary {
+  border-color: rgba(250, 204, 21, 0.85);
+  background: linear-gradient(160deg, rgba(46, 26, 12, 0.92) 0%, rgba(28, 16, 48, 0.94) 100%);
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.22);
+}
+.chip-card-top {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 8px;
+}
+.chip-rarity-tag {
+  font-size: 9.5px; font-weight: bold; letter-spacing: 1px;
+  padding: 2px 7px; border-radius: 999px;
+  background: rgba(56, 189, 248, 0.2); border: 1px solid currentColor;
+}
+.chip-stack-tag {
+  font-size: 10px; color: #cbd5e1; font-weight: bold;
+}
+.chip-card-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 16px; font-weight: bold; margin-bottom: 6px;
+}
+.chip-card-icon {
+  font-size: 24px; line-height: 1;
+}
+.chip-card-desc {
+  font-size: 12px; color: #e2e8f0; line-height: 1.45; margin-bottom: 6px;
+}
+.chip-card-stack-note {
+  font-size: 10.5px; color: #94a3b8; line-height: 1.35; margin-bottom: 10px;
+}
+.chip-card-cta {
+  text-align: center; font-size: 12px; font-weight: bold;
+  padding: 6px 10px; border-radius: 8px;
+  background: rgba(56, 189, 248, 0.22); border: 1px solid rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+.chip-owned-bar {
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 9px;
+  padding: 7px 11px;
+  font-size: 11.5px; color: #cbd5e1;
+  text-align: left;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.chip-owned-pill {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 7px; border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.4);
+  font-size: 11px; color: #f8fafc;
+}
+
+/* Ace Challenges / Bounty Missions Overlay */
+#screen-bounties .bounty-box {
+  width: min(760px, 96vw);
+  max-height: 92vh; overflow-y: auto;
+  background: rgba(10, 18, 36, 0.97);
+  border: 2px solid #38bdf8;
+  border-radius: 14px; padding: 14px 16px;
+  box-shadow: 0 0 30px rgba(56, 189, 248, 0.3);
+  text-align: left;
+}
+.bounty-summary-bar {
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 8px; padding: 7px 10px; margin-bottom: 9px;
+  font-size: 11.5px; color: #e2e8f0;
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+}
+.bounty-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .bounty-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.bounty-card {
+  display: flex; flex-direction: column; justify-content: space-between;
+  gap: 7px; padding: 9px 10px; border-radius: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+}
+.bounty-card.ready {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(30, 41, 59, 0.85));
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.22);
+}
+.bounty-card.claimed {
+  border-color: rgba(74, 222, 128, 0.42);
+  opacity: 0.76;
+}
+.bounty-card-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 6px;
+}
+.bounty-title-row {
+  display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: bold; color: #f8fafc;
+}
+.bounty-cat-tag {
+  font-size: 9.5px; padding: 1px 6px; border-radius: 999px; font-weight: bold;
+}
+.bounty-cat-tag.daily {
+  background: rgba(56, 189, 248, 0.22); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.5);
+}
+.bounty-cat-tag.career {
+  background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5);
+}
+.bounty-desc {
+  font-size: 11px; color: #cbd5e1; line-height: 1.35;
+}
+.bounty-progress-wrap {
+  display: flex; align-items: center; gap: 8px;
+}
+.bounty-progress-track {
+  flex: 1; height: 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.9); overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.bounty-progress-fill {
+  height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #4ade80);
+  transition: width 0.25s ease;
+}
+.bounty-progress-text {
+  font-size: 10.5px; color: #94a3b8; font-weight: bold; min-width: 56px; text-align: right;
+}
+.bounty-card-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.bounty-reward {
+  font-size: 12.5px; font-weight: bold; color: #fde047;
+}
+.bounty-claim-btn {
+  min-width: 88px; padding: 5px 10px; border-radius: 7px;
+  font-size: 11px; font-weight: bold; cursor: pointer;
+  border: 1.5px solid #475569; background: rgba(15, 23, 42, 0.7); color: #94a3b8;
+}
+.bounty-claim-btn.ready {
+  border-color: #fbbf24; background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #ffffff; box-shadow: 0 0 12px rgba(245, 158, 11, 0.5);
+}
+.bounty-claim-btn.claimed {
+  border-color: #22c55e; background: rgba(34, 197, 94, 0.18); color: #86efac; cursor: default;
+}
+
 #portrait-hint {
   position: fixed; inset: 0; z-index: 50;
   background: rgba(5, 8, 16, 0.96);
