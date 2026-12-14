@@ -1,8 +1,9 @@
 import { CANVAS_W } from '../config/constants';
 import type { BossState, GameState } from '../game/gameState';
 import { drawGlowSprite, drawNeonBeam } from './glowCache';
+import { spriteLoader } from './spriteLoader';
 
-/** 全 20 關卡專屬大魔王與三階段霓虹巨砲繪製 */
+/** 全 20 關卡專屬大魔王、獨立可破壞副砲與三階段霓虹巨砲繪製 */
 export function drawBossDreadnought(
   c: CanvasRenderingContext2D,
   state: GameState,
@@ -60,7 +61,24 @@ export function drawBossDreadnought(
   c.strokeStyle = accent;
   c.lineWidth = 3;
 
-  if (bs.style === 'carrier') {
+  const bossSprite = spriteLoader.getBossSprite(bs.stageId);
+  if (bossSprite) {
+    const maxW = bs.w * 1.18;
+    const maxH = bs.h * 1.18;
+    const scale = Math.min(
+      maxW / Math.max(1, bossSprite.naturalWidth),
+      maxH / Math.max(1, bossSprite.naturalHeight)
+    );
+    const drawW = bossSprite.naturalWidth * scale;
+    const drawH = bossSprite.naturalHeight * scale;
+    c.drawImage(bossSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    if (flash) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      drawGlowSprite(c, '#ffffff', 0, 0, Math.max(drawW, drawH) * 0.45, 0.55);
+      c.restore();
+    }
+  } else if (bs.style === 'carrier') {
     const thrust = 22 + Math.sin(state.time * 40) * 8;
     [-48, 0, 48].forEach((oy) => {
       c.fillStyle = accent;
@@ -404,7 +422,7 @@ export function drawBossDreadnought(
   }
 
   // 共用旋轉能量核心（加上霓虹發光核心光暈）
-  if (bs.style !== 'twins' && bs.style !== 'omega') {
+  if (!bossSprite && bs.style !== 'twins' && bs.style !== 'omega') {
     c.save();
     c.translate(-18, 0);
     c.save();
@@ -428,6 +446,73 @@ export function drawBossDreadnought(
     c.beginPath();
     c.arc(0, 0, 15, 0, Math.PI * 2);
     c.fill();
+    c.restore();
+  }
+
+  // 上下獨立可破壞副砲塔（完好顯示裝甲砲塔＋血條；打爆後顯示焦黑殘骸與餘燼）
+  for (const turret of bs.turrets) {
+    c.save();
+    c.translate(turret.ox, turret.oy);
+    if (turret.destroyed) {
+      // 焦黑炸毀殘骸底座
+      c.fillStyle = '#0f172a';
+      c.strokeStyle = '#475569';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(0, 0, 15, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      c.strokeStyle = '#f97316';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(-9, -6);
+      c.lineTo(4, 5);
+      c.moveTo(-5, 7);
+      c.lineTo(8, -5);
+      c.stroke();
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      drawGlowSprite(c, '#f97316', 0, 0, 14 + Math.sin(state.time * 24 + turret.id) * 3, 0.55);
+      c.restore();
+    } else {
+      const tFlash = turret.hitFlash > 0;
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      drawGlowSprite(c, '#e040fb', -12, 0, 18, 0.45);
+      c.restore();
+      // 雙管砲口
+      c.fillStyle = tFlash ? '#ffffff' : '#94a3b8';
+      c.fillRect(-26, -7, 18, 4.5);
+      c.fillRect(-26, 2.5, 18, 4.5);
+      // 副砲裝甲本體
+      c.fillStyle = tFlash ? '#ffffff' : '#1e293b';
+      c.strokeStyle = '#e040fb';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.roundRect(-14, -15, 30, 30, 7);
+      c.fill();
+      c.stroke();
+      // 副砲發光核心
+      c.fillStyle = tFlash ? '#fde047' : '#e040fb';
+      c.beginPath();
+      c.arc(0, 0, 6.5, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(-1, 0, 2.8, 0, Math.PI * 2);
+      c.fill();
+      // 獨立部位血條
+      const hpRatio = Math.max(0, turret.hp / Math.max(1, turret.maxHp));
+      const bw = 36;
+      const barOffsetY = turret.id === 0 ? -24 : 19;
+      c.fillStyle = 'rgba(0,0,0,0.75)';
+      c.fillRect(-bw / 2, barOffsetY, bw, 4.5);
+      c.fillStyle = hpRatio > 0.45 ? '#e879f9' : '#fb923c';
+      c.fillRect(-bw / 2, barOffsetY, bw * hpRatio, 4.5);
+      c.strokeStyle = 'rgba(255,255,255,0.55)';
+      c.lineWidth = 0.8;
+      c.strokeRect(-bw / 2, barOffsetY, bw, 4.5);
+    }
     c.restore();
   }
 

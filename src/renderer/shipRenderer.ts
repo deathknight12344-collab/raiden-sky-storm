@@ -1,5 +1,6 @@
 import type { ShipId } from '../game/types';
 import { drawGlowSprite } from './glowCache';
+import { spriteLoader } from './spriteLoader';
 
 const THRUSTER_COLORS: Record<ShipId, string> = {
   valkyrie: '#38bdf8',
@@ -32,7 +33,13 @@ export function drawPlayerShip(
   drawGlowSprite(c, glowColor, -20, 0, 22 + Math.sin(time * 35) * 3, 0.58);
   c.restore();
 
-  if (type === 'valkyrie') {
+  const sprite = spriteLoader.getShipSprite(type);
+  if (sprite) {
+    const aspect = sprite.naturalHeight / Math.max(1, sprite.naturalWidth);
+    const drawW = 64;
+    const drawH = Math.min(58, drawW * aspect);
+    c.drawImage(sprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+  } else if (type === 'valkyrie') {
     const fGrad = c.createLinearGradient(-16, 0, -16 - flameLen, 0);
     fGrad.addColorStop(0, '#ffffff');
     fGrad.addColorStop(0.4, '#38bdf8');

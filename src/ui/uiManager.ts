@@ -21,6 +21,7 @@ import type {
   UpgradeId,
 } from '../game/types';
 import { drawPlayerShip } from '../renderer/shipRenderer';
+import { spriteLoader } from '../renderer/spriteLoader';
 import { audioSys } from '../systems/audioSystem';
 import { getAtkMul } from '../systems/grazeFeverSystem';
 import { bindInstantButton } from '../systems/inputSystem';
@@ -49,6 +50,7 @@ export class UIManager {
     this.renderShipSelectUI();
     this.renderStartStageButtons();
     this.syncStartUltButtons();
+    spriteLoader.onShipSpriteLoaded(() => this.renderShipSelectUI());
   }
 
   private bindStaticControls(): void {

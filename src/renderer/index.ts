@@ -1,4 +1,5 @@
 export * from './glowCache';
+export * from './spriteLoader';
 export * from './backgroundRenderer';
 export * from './shipRenderer';
 export * from './enemyRenderer';

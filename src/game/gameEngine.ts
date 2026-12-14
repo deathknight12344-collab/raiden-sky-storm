@@ -467,10 +467,17 @@ export class GameEngine {
       }
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
-      // Subtle aerodynamic drag for punchy arcade explosions
-      const drag = Math.max(0, 1 - dt * 2.2);
-      pt.vx *= drag;
-      pt.vy *= drag;
+      if (pt.kind === 'smoke') {
+        pt.r += dt * 11;
+        const smokeDrag = Math.max(0, 1 - dt * 0.8);
+        pt.vx *= smokeDrag;
+        pt.vy *= smokeDrag;
+      } else {
+        // Subtle aerodynamic drag for punchy arcade explosions
+        const drag = Math.max(0, 1 - dt * 2.2);
+        pt.vx *= drag;
+        pt.vy *= drag;
+      }
     });
     this.pools.shockwaves.forEachActive((sw) => {
       sw.life -= dt;

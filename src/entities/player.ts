@@ -15,7 +15,7 @@ import {
   triggerBulletGraze,
 } from '../systems/grazeFeverSystem';
 import { saveSys } from '../systems/saveSystem';
-import { applyDamageToBoss } from './boss';
+import { applyDamageToBoss, applyDamageToBossTurret } from './boss';
 import { applyDamageToEnemy } from './enemy';
 import {
   spawnExplosion,
@@ -113,20 +113,42 @@ export function firePrimaryWeapon(
     // 3. 紫・脈衝電弧：【全屏自動連鎖＋感電麻痺減速 25%】
     const maxTargets = 2 + lv;
     type TargetCandidate =
-      | { ref: EnemyEntity; isBoss: false; d: number }
-      | { ref: NonNullable<GameState['boss']>; isBoss: true; d: number };
+      | { kind: 'enemy'; ref: EnemyEntity; x: number; y: number; d: number }
+      | { kind: 'boss'; x: number; y: number; d: number }
+      | { kind: 'turret'; turretIdx: 0 | 1; x: number; y: number; d: number };
 
     const candidates: TargetCandidate[] = [];
     pools.enemies.forEachActive((e) => {
       if (e.x > p.x - 120 && e.x < CANVAS_W + 20) {
-        candidates.push({ ref: e, isBoss: false, d: Math.hypot(e.x - p.x, e.y - p.y) });
+        candidates.push({
+          kind: 'enemy',
+          ref: e,
+          x: e.x,
+          y: e.y,
+          d: Math.hypot(e.x - p.x, e.y - p.y),
+        });
       }
     });
     if (state.boss && !state.boss.dying) {
+      const bs = state.boss;
+      for (const turret of bs.turrets) {
+        if (!turret.destroyed) {
+          const tx = bs.x + turret.ox;
+          const ty = bs.y + turret.oy;
+          candidates.push({
+            kind: 'turret',
+            turretIdx: turret.id,
+            x: tx,
+            y: ty,
+            d: Math.hypot(tx - p.x, ty - p.y),
+          });
+        }
+      }
       candidates.push({
-        ref: state.boss,
-        isBoss: true,
-        d: Math.hypot(state.boss.x - p.x, state.boss.y - p.y),
+        kind: 'boss',
+        x: bs.x,
+        y: bs.y,
+        d: Math.hypot(bs.x - p.x, bs.y - p.y),
       });
     }
     candidates.sort((a, b) => a.d - b.d);
@@ -140,18 +162,20 @@ export function firePrimaryWeapon(
         state.lightningArcs.push({
           x1: prevX,
           y1: prevY,
-          x2: t.ref.x,
-          y2: t.ref.y,
+          x2: t.x,
+          y2: t.y,
           life: 0.13,
         });
-        spawnExplosion(pools, t.ref.x, t.ref.y, 3, '#c084fc', 110);
-        if (t.isBoss) {
+        spawnExplosion(pools, t.x, t.y, 3, '#c084fc', 110);
+        if (t.kind === 'boss') {
           applyDamageToBoss(state, dmg * 1.2, false, 0.1);
+        } else if (t.kind === 'turret') {
+          applyDamageToBossTurret(state, pools, t.turretIdx, dmg * 1.15, false, 0.1, onUltChanged);
         } else {
           applyDamageToEnemy(state, pools, t.ref, dmg, 0, 1.8, onUltChanged);
         }
-        prevX = t.ref.x;
-        prevY = t.ref.y;
+        prevX = t.x;
+        prevY = t.y;
       }
     } else {
       state.lightningArcs.push({
@@ -482,6 +506,19 @@ export function updateActiveUlt(
         if (state.boss && !state.boss.dying) {
           state.boss.shield = 0;
           applyDamageToBoss(state, 115 * getUltDmgMul(state), true);
+          for (const turret of state.boss.turrets) {
+            if (!turret.destroyed) {
+              applyDamageToBossTurret(
+                state,
+                pools,
+                turret.id,
+                75 * getUltDmgMul(state),
+                true,
+                0,
+                onUltChanged
+              );
+            }
+          }
           state.boss.hitFlash = 0.28;
         }
       }
@@ -506,13 +543,28 @@ export function updateActiveUlt(
           applyDamageToEnemy(state, pools, e, 14, 0, 0, onUltChanged);
         }
       });
-      if (
-        state.boss &&
-        !state.boss.dying &&
-        state.boss.x > p.x &&
-        Math.abs(state.boss.y - p.y) < beamHalfH + state.boss.h * 0.5
-      ) {
-        applyDamageToBoss(state, 1.35 * getUltDmgMul(state), true);
+      if (state.boss && !state.boss.dying) {
+        const bs = state.boss;
+        for (const turret of bs.turrets) {
+          if (
+            !turret.destroyed &&
+            bs.x + turret.ox > p.x &&
+            Math.abs(bs.y + turret.oy - p.y) < beamHalfH + 24
+          ) {
+            applyDamageToBossTurret(
+              state,
+              pools,
+              turret.id,
+              1.15 * getUltDmgMul(state),
+              true,
+              0,
+              onUltChanged
+            );
+          }
+        }
+        if (bs.x > p.x && Math.abs(bs.y - p.y) < beamHalfH + bs.h * 0.5) {
+          applyDamageToBoss(state, 1.35 * getUltDmgMul(state), true);
+        }
       }
     }
     if (u.timer <= 0) state.ultActive = null;
@@ -543,8 +595,20 @@ export function updatePlayerBullets(
         }
       });
       if (state.boss && !state.boss.dying) {
-        const d = (state.boss.x - b.x) ** 2 + (state.boss.y - b.y) ** 2;
-        if (d < minD) target = state.boss;
+        const bs = state.boss;
+        for (const turret of bs.turrets) {
+          if (!turret.destroyed) {
+            const tx = bs.x + turret.ox;
+            const ty = bs.y + turret.oy;
+            const d = (tx - b.x) ** 2 + (ty - b.y) ** 2;
+            if (d < minD) {
+              minD = d;
+              target = { x: tx, y: ty };
+            }
+          }
+        }
+        const d = (bs.x - b.x) ** 2 + (bs.y - b.y) ** 2;
+        if (d < minD) target = bs;
       }
       if (target) {
         const ang = Math.atan2(target.y - b.y, target.x - b.x);
@@ -575,12 +639,19 @@ export function updatePlayerBullets(
           applyDamageToEnemy(state, pools, other, b.dmg * 0.65, b.burn, 0, onUltChanged);
         }
       });
-      if (
-        state.boss &&
-        !state.boss.dying &&
-        Math.hypot(state.boss.x - cx, state.boss.y - cy) < b.aoe + 75
-      ) {
-        applyDamageToBoss(state, b.dmg * 0.55);
+      if (state.boss && !state.boss.dying) {
+        const bs = state.boss;
+        for (const turret of bs.turrets) {
+          if (
+            !turret.destroyed &&
+            Math.hypot(bs.x + turret.ox - cx, bs.y + turret.oy - cy) < b.aoe + 28
+          ) {
+            applyDamageToBossTurret(state, pools, turret.id, b.dmg * 0.6, false, 0, onUltChanged);
+          }
+        }
+        if (Math.hypot(bs.x - cx, bs.y - cy) < b.aoe + 75) {
+          applyDamageToBoss(state, b.dmg * 0.55);
+        }
       }
     };
 
@@ -652,6 +723,39 @@ export function updatePlayerBullets(
           spawnExplosion(pools, eb.x, eb.y, 2, '#4ade80', 80);
         }
       });
+    }
+
+    // 魔王部位破壞：優先檢測上下獨立副砲塔
+    if (b.active && state.boss && !state.boss.dying) {
+      const bs = state.boss;
+      for (const turret of bs.turrets) {
+        if (!b.active || turret.destroyed) continue;
+        const hitKey = turret.id === 0 ? 'TURRET_0' : 'TURRET_1';
+        if (b.pierce && b.hitIds && b.hitIds.has(hitKey)) continue;
+        const tx = bs.x + turret.ox;
+        const ty = bs.y + turret.oy;
+        const hitH = 26 + (b.type === 'wave' ? b.r * 0.6 : b.r * 0.45);
+        if (Math.abs(b.x - tx) < 30 + (b.type === 'wave' ? 10 : 0) && Math.abs(b.y - ty) < hitH) {
+          const isPointBlank = b.type === 'vulcan' && Math.hypot(tx - p.x, ty - p.y) < 210;
+          applyDamageToBossTurret(
+            state,
+            pools,
+            turret.id,
+            isPointBlank ? b.dmg * 1.45 : b.dmg,
+            false,
+            b.pierceDef || 0,
+            onUltChanged
+          );
+          if (b.pierce) {
+            b.hitIds?.add(hitKey);
+            spawnExplosion(pools, b.x, b.y, 2, '#fbbf24', 100);
+          } else {
+            b.active = false;
+            if (b.aoe > 0) triggerAoE(b.x, b.y);
+            else spawnExplosion(pools, b.x, b.y, 4, '#fbbf24', 110);
+          }
+        }
+      }
     }
 
     if (b.active && state.boss && !state.boss.dying) {
@@ -778,6 +882,19 @@ export function updateItems(
       const ang = Math.atan2(p.y - it.y, p.x - it.x);
       it.x += Math.cos(ang) * 480 * dt;
       it.y += Math.sin(ang) * 480 * dt;
+    } else if (it.type === 'G') {
+      if (it.t < 0.28) {
+        it.x += it.vx * dt;
+        it.y += it.vy * dt;
+        const drag = Math.max(0, 1 - dt * 3.5);
+        it.vx *= drag;
+        it.vy *= drag;
+      } else {
+        const ang = Math.atan2(p.y - it.y, p.x - it.x);
+        it.x += Math.cos(ang) * 520 * dt;
+        it.y += Math.sin(ang) * 520 * dt;
+      }
+      it.y = Math.max(20, Math.min(CANVAS_H - 20, it.y));
     } else {
       if (dist < 105) {
         const ang = Math.atan2(p.y - it.y, p.x - it.x);
@@ -807,6 +924,13 @@ export function updateItems(
       audioSys.powerup();
       if (it.type === 'C') {
         addScore(state, 120);
+      } else if (it.type === 'G') {
+        saveSys.addCoins(5);
+        addScore(state, 180);
+        if (state.floatCd <= 0) {
+          spawnFloatText(pools, p.x, p.y - 22, '+5 🪙', '#fde047');
+          state.floatCd = 0.08;
+        }
       } else if (it.type === 'W') {
         const wId = PRIMARY_ORDER[it.subIdx];
         if (p.primary === wId) {

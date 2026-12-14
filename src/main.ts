@@ -1,5 +1,6 @@
 import './styles/main.css';
 import { GameEngine } from './game/gameEngine';
+import { spriteLoader } from './renderer/spriteLoader';
 import { UIManager } from './ui/uiManager';
 
 function bootstrap(): void {
@@ -8,6 +9,7 @@ function bootstrap(): void {
     throw new Error('Missing #gameCanvas element');
   }
 
+  spriteLoader.preloadShips();
   const engine = new GameEngine(canvas);
   new UIManager(engine);
   engine.startLoop();
