@@ -421,31 +421,65 @@ export function drawBossDreadnought(
     c.fill();
   }
 
-  // 共用旋轉能量核心（加上霓虹發光核心光暈）
+  // 共用多層霓虹疊加旋轉能量核心（Additive Glow）
   if (!bossSprite && bs.style !== 'twins' && bs.style !== 'omega') {
     c.save();
     c.translate(-18, 0);
     c.save();
     c.globalCompositeOperation = 'lighter';
-    drawGlowSprite(c, accent, 0, 0, enraged ? 42 : 30, enraged ? 0.85 : 0.65);
+    const corePulse = Math.sin(state.time * (enraged ? 18 : 8)) * 5;
+    drawGlowSprite(c, accent, 0, 0, (enraged ? 58 : 38) + corePulse, enraged ? 0.92 : 0.72);
+    drawGlowSprite(c, '#ffffff', 0, 0, (enraged ? 24 : 16) + corePulse * 0.35, 0.85);
     c.restore();
+
+    // 外層順時針旋轉光環
     c.save();
-    c.rotate(bs.t * (enraged ? 5.5 : 2.6));
+    c.globalCompositeOperation = 'lighter';
+    c.rotate(bs.t * (enraged ? 5.8 : 2.6));
     c.strokeStyle = accent;
-    c.lineWidth = 3;
-    c.setLineDash([10, 6]);
+    c.lineWidth = 3.2;
+    c.setLineDash([12, 6]);
     c.beginPath();
-    c.arc(0, 0, 26, 0, Math.PI * 2);
+    c.arc(0, 0, 28, 0, Math.PI * 2);
     c.stroke();
     c.restore();
-    const coreGrad = c.createRadialGradient(0, 0, 2, 0, 0, 15);
+
+    // 內層逆時針高亮光環
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.rotate(-bs.t * (enraged ? 7.2 : 3.8));
+    c.strokeStyle = '#ffffff';
+    c.globalAlpha = 0.72;
+    c.lineWidth = 1.8;
+    c.setLineDash([7, 7]);
+    c.beginPath();
+    c.arc(0, 0, 19, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+
+    const coreGrad = c.createRadialGradient(0, 0, 2, 0, 0, 16);
     coreGrad.addColorStop(0, '#ffffff');
     coreGrad.addColorStop(0.5, accent);
     coreGrad.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = coreGrad;
     c.beginPath();
-    c.arc(0, 0, 15, 0, Math.PI * 2);
+    c.arc(0, 0, 16, 0, Math.PI * 2);
     c.fill();
+    c.restore();
+  }
+
+  // 魔王狂暴模式常駐紅色氣場光暈
+  if (bs.berserk && !bs.dying) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    const bPulse = Math.sin(state.time * 16) * 14;
+    drawGlowSprite(c, '#ef4444', 0, 0, 128 + bPulse, 0.36);
+    c.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+    c.lineWidth = 3;
+    c.setLineDash([18, 14]);
+    c.beginPath();
+    c.arc(0, 0, 108 + bPulse * 0.25, state.time * 2, state.time * 2 + Math.PI * 2);
+    c.stroke();
     c.restore();
   }
 

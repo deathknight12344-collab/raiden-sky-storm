@@ -18,6 +18,7 @@ import { saveSys } from '../systems/saveSystem';
 import { applyDamageToBoss, applyDamageToBossTurret } from './boss';
 import { applyDamageToEnemy } from './enemy';
 import {
+  spawnArmorHitFX,
   spawnExplosion,
   spawnFloatText,
   spawnShockwave,
@@ -48,6 +49,9 @@ export function firePrimaryWeapon(
 ): number {
   const p = state.player;
   const lv = p.weaponLv;
+  // Trigger nose-cone muzzle flash matching the active primary weapon color
+  p.muzzleFlashTimer = 0.065;
+  p.muzzleFlashColor = PRIMARY_WEAPONS[p.primary].color;
 
   if (p.primary === 'vulcan') {
     // 1. 紅・火神散彈：【廣角壓制＋近距貼臉暴擊 +45%】
@@ -166,7 +170,8 @@ export function firePrimaryWeapon(
           y2: t.y,
           life: 0.13,
         });
-        spawnExplosion(pools, t.x, t.y, 3, '#c084fc', 110);
+        spawnArmorHitFX(pools, t.x, t.y, '#e879f9', 3);
+        spawnExplosion(pools, t.x, t.y, 2, '#c084fc', 110);
         if (t.kind === 'boss') {
           applyDamageToBoss(state, dmg * 1.2, false, 0.1);
         } else if (t.kind === 'turret') {
@@ -677,19 +682,23 @@ export function updatePlayerBullets(
         }
         if (b.pierce) {
           b.hitIds?.add(e.id);
-          spawnExplosion(pools, e.x, e.y, 2, b.color, 90);
+          spawnArmorHitFX(pools, e.x, e.y, b.color, 3);
         } else {
           b.active = false;
-          if (b.aoe > 0) triggerAoE(b.x, b.y);
-          else
+          if (b.aoe > 0) {
+            triggerAoE(b.x, b.y);
+            spawnArmorHitFX(pools, b.x, b.y, b.color, 5);
+          } else {
+            spawnArmorHitFX(pools, b.x, b.y, isPointBlank ? '#f97316' : b.color, isPointBlank ? 6 : 4);
             spawnExplosion(
               pools,
               b.x,
               b.y,
-              isPointBlank ? 5 : 3,
+              isPointBlank ? 3 : 2,
               isPointBlank ? '#f97316' : b.color,
               95
             );
+          }
         }
       }
     });
@@ -748,11 +757,16 @@ export function updatePlayerBullets(
           );
           if (b.pierce) {
             b.hitIds?.add(hitKey);
-            spawnExplosion(pools, b.x, b.y, 2, '#fbbf24', 100);
+            spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 4);
           } else {
             b.active = false;
-            if (b.aoe > 0) triggerAoE(b.x, b.y);
-            else spawnExplosion(pools, b.x, b.y, 4, '#fbbf24', 110);
+            if (b.aoe > 0) {
+              triggerAoE(b.x, b.y);
+              spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 6);
+            } else {
+              spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 5);
+              spawnExplosion(pools, b.x, b.y, 2, '#fbbf24', 110);
+            }
           }
         }
       }
@@ -781,11 +795,16 @@ export function updatePlayerBullets(
           }
           if (b.pierce) {
             b.hitIds?.add('BOSS');
-            spawnExplosion(pools, b.x, b.y, 2, b.color, 100);
+            spawnArmorHitFX(pools, b.x, b.y, b.color, 4);
           } else {
             b.active = false;
-            if (b.aoe > 0) triggerAoE(b.x, b.y);
-            else spawnExplosion(pools, b.x, b.y, 3, b.color, 100);
+            if (b.aoe > 0) {
+              triggerAoE(b.x, b.y);
+              spawnArmorHitFX(pools, b.x, b.y, b.color, 6);
+            } else {
+              spawnArmorHitFX(pools, b.x, b.y, isPointBlank ? '#f97316' : b.color, 5);
+              spawnExplosion(pools, b.x, b.y, 2, b.color, 100);
+            }
           }
         }
       }

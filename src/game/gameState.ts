@@ -16,8 +16,10 @@ import type {
 export interface PlayerState {
   x: number;
   y: number;
+  prevX: number;
   prevY: number;
   bank: number;
+  thrustBoost: number;
   hp: number;
   maxHp: number;
   invuln: number;
@@ -31,6 +33,27 @@ export interface PlayerState {
   shootCd: number;
   subCd: number;
   orbitAngle: number;
+  muzzleFlashTimer: number;
+  muzzleFlashColor: string;
+}
+
+export interface PlayerAfterimage {
+  x: number;
+  y: number;
+  bank: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface BossLightningArc {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  life: number;
+  maxLife: number;
+  color: string;
 }
 
 export interface BossTurret {
@@ -80,6 +103,8 @@ export interface BossState {
   stunTimer: number;
   dying: boolean;
   dieTimer: number;
+  berserkSmokeCd: number;
+  berserkArcCd: number;
   turrets: [BossTurret, BossTurret];
 }
 
@@ -135,12 +160,24 @@ export interface WindLineProp {
   speed: number;
 }
 
+export interface FgParticleProp {
+  x: number;
+  y: number;
+  speed: number;
+  vy: number;
+  size: number;
+  len: number;
+  alpha: number;
+  phase: number;
+}
+
 export interface BackgroundProps {
   stars: StarProp[];
   structures: StructureProp[];
   clouds: CloudProp[];
   embers: EmberProp[];
   windLines: WindLineProp[];
+  fgParticles: FgParticleProp[];
 }
 
 export interface GameState {
@@ -166,6 +203,9 @@ export interface GameState {
   skyPhase: number;
   lightningAlpha: number;
   shake: number;
+  hitStopTimer: number;
+  chromaticFlashTimer: number;
+  chromaticColor: string;
   warningTimer: number;
   bannerMsg: string;
   bannerTimer: number;
@@ -178,6 +218,9 @@ export interface GameState {
   feverTimer: number;
   floatCd: number;
   enemyUid: number;
+  afterimageCd: number;
+  afterimages: PlayerAfterimage[];
+  bossArcs: BossLightningArc[];
   scheduledEvents: ScheduledEvent[];
   lightningArcs: LightningArc[];
   ultActive: ActiveUlt | null;
@@ -233,6 +276,16 @@ export function createBackgroundProps(): BackgroundProps {
       len: 45 + Math.random() * 95,
       speed: 420 + Math.random() * 260,
     })),
+    fgParticles: Array.from({ length: 28 }, () => ({
+      x: Math.random() * CANVAS_W,
+      y: Math.random() * CANVAS_H,
+      speed: 480 + Math.random() * 380,
+      vy: (Math.random() - 0.5) * 45,
+      size: 1.5 + Math.random() * 3.5,
+      len: 28 + Math.random() * 88,
+      alpha: 0.16 + Math.random() * 0.28,
+      phase: Math.random() * Math.PI * 2,
+    })),
   };
 }
 
@@ -260,6 +313,9 @@ export function createInitialGameState(): GameState {
     skyPhase: 0,
     lightningAlpha: 0,
     shake: 0,
+    hitStopTimer: 0,
+    chromaticFlashTimer: 0,
+    chromaticColor: '#ef4444',
     warningTimer: 0,
     bannerMsg: '',
     bannerTimer: 0,
@@ -272,6 +328,9 @@ export function createInitialGameState(): GameState {
     feverTimer: 0,
     floatCd: 0,
     enemyUid: 1,
+    afterimageCd: 0,
+    afterimages: [],
+    bossArcs: [],
     scheduledEvents: [],
     lightningArcs: [],
     ultActive: null,
@@ -279,8 +338,10 @@ export function createInitialGameState(): GameState {
     player: {
       x: 140,
       y: CANVAS_H / 2,
+      prevX: 140,
       prevY: CANVAS_H / 2,
       bank: 0,
+      thrustBoost: 0,
       hp: 4,
       maxHp: 4,
       invuln: 0,
@@ -294,6 +355,8 @@ export function createInitialGameState(): GameState {
       shootCd: 0,
       subCd: 0,
       orbitAngle: 0,
+      muzzleFlashTimer: 0,
+      muzzleFlashColor: '#38bdf8',
     },
   };
 }

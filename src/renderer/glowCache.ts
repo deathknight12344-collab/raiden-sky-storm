@@ -2,7 +2,7 @@ const SPRITE_SIZE = 64;
 
 const glowSpriteCache = new Map<string, HTMLCanvasElement>();
 
-function parseHexToRgb(color: string): [number, number, number] {
+export function parseHexToRgb(color: string): [number, number, number] {
   const hex = color.trim();
   if (hex.startsWith('#')) {
     const raw = hex.slice(1);
@@ -22,9 +22,9 @@ function parseHexToRgb(color: string): [number, number, number] {
 }
 
 /**
- * Returns a cached 64x64 radial neon bloom canvas for a color.
- * Drawing via `drawImage` with `globalCompositeOperation = 'lighter'` provides
- * vivid arcade neon glow at locked 60 FPS without per-particle `shadowBlur` stalls.
+ * Returns a cached 64x64 multi-stop radial neon bloom canvas for a color.
+ * Drawing via `drawImage` with `globalCompositeOperation = 'lighter'` yields
+ * arcade-grade additive luminescence at locked 60 FPS on mobile and desktop.
  */
 export function getGlowSprite(color: string): HTMLCanvasElement {
   let cached = glowSpriteCache.get(color);
@@ -38,9 +38,10 @@ export function getGlowSprite(color: string): HTMLCanvasElement {
     const half = SPRITE_SIZE / 2;
     const [r, g, b] = parseHexToRgb(color);
     const grad = gctx.createRadialGradient(half, half, 0, half, half, half);
-    grad.addColorStop(0, `rgba(255, 255, 255, 0.95)`);
-    grad.addColorStop(0.22, `rgba(${r}, ${g}, ${b}, 0.85)`);
-    grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, 0.30)`);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    grad.addColorStop(0.18, `rgba(${r}, ${g}, ${b}, 0.92)`);
+    grad.addColorStop(0.48, `rgba(${r}, ${g}, ${b}, 0.36)`);
+    grad.addColorStop(0.78, `rgba(${r}, ${g}, ${b}, 0.10)`);
     grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
     gctx.fillStyle = grad;
     gctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
@@ -65,6 +66,73 @@ export function drawGlowSprite(
   ctx.globalAlpha = prevAlpha;
 }
 
+export function drawAdditiveRing(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  lineWidth = 3,
+  alpha = 0.9
+): void {
+  if (radius <= 0.5 || alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  ctx.globalAlpha = alpha * 0.35;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth * 3.1;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth * 1.3;
+  ctx.stroke();
+
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(1, lineWidth * 0.45);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawMuzzleFlash(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  intensity: number
+): void {
+  if (intensity <= 0.02) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const r = 18 + intensity * 16;
+  drawGlowSprite(ctx, color, x, y, r, intensity * 0.92);
+
+  // Horizontal & vertical arcade starburst spikes
+  ctx.globalAlpha = intensity * 0.95;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x - 6, y);
+  ctx.lineTo(x + 2, y - 3 - intensity * 4);
+  ctx.lineTo(x + 18 + intensity * 14, y);
+  ctx.lineTo(x + 2, y + 3 + intensity * 4);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(x - 3, y);
+  ctx.lineTo(x + 2, y - 8 - intensity * 6);
+  ctx.lineTo(x + 8 + intensity * 7, y);
+  ctx.lineTo(x + 2, y + 8 + intensity * 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 export function drawNeonBeam(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -78,21 +146,21 @@ export function drawNeonBeam(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const [r, g, b] = parseHexToRgb(outerColor);
-  const grad = ctx.createLinearGradient(0, y - height * 0.75, 0, y + height * 0.75);
+  const grad = ctx.createLinearGradient(0, y - height * 0.88, 0, y + height * 0.88);
   grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
-  grad.addColorStop(0.25, `rgba(${r}, ${g}, ${b}, 0.45)`);
-  grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.75)`);
-  grad.addColorStop(0.75, `rgba(${r}, ${g}, ${b}, 0.45)`);
+  grad.addColorStop(0.22, `rgba(${r}, ${g}, ${b}, 0.42)`);
+  grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.82)`);
+  grad.addColorStop(0.78, `rgba(${r}, ${g}, ${b}, 0.42)`);
   grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
   ctx.fillStyle = grad;
-  ctx.fillRect(x, y - height * 0.75, width, height * 1.5);
+  ctx.fillRect(x, y - height * 0.88, width, height * 1.76);
 
   ctx.fillStyle = midColor;
-  ctx.globalAlpha = 0.85;
-  ctx.fillRect(x, y - height * 0.28, width, height * 0.56);
+  ctx.globalAlpha = 0.88;
+  ctx.fillRect(x, y - height * 0.3, width, height * 0.6);
 
   ctx.fillStyle = coreColor;
   ctx.globalAlpha = 0.98;
-  ctx.fillRect(x, y - height * 0.13, width, height * 0.26);
+  ctx.fillRect(x, y - height * 0.14, width, height * 0.28);
   ctx.restore();
 }

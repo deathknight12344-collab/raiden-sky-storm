@@ -1,6 +1,7 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { currentStage, type BackgroundProps, type GameState } from '../game/gameState';
 import type { RGBTuple } from '../game/types';
+import { parseHexToRgb } from './glowCache';
 
 export function lerpColor(c1: RGBTuple, c2: RGBTuple, t: number): string {
   return `rgb(${Math.round(c1[0] + (c2[0] - c1[0]) * t)},${Math.round(
@@ -8,6 +9,9 @@ export function lerpColor(c1: RGBTuple, c2: RGBTuple, t: number): string {
   )},${Math.round(c1[2] + (c2[2] - c1[2]) * t)})`;
 }
 
+/**
+ * Layer 1 (Far dynamic atmospheric glow & sky) + Layer 2 (Mid-ground parallax silhouettes & landmarks)
+ */
 export function drawBackground(
   c: CanvasRenderingContext2D,
   state: GameState,
@@ -27,19 +31,61 @@ export function drawBackground(
   c.fillStyle = grad;
   c.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
+  // === Layer 1: Far Dynamic Atmospheric Glow & Horizon Band ===
+  const [ar, ag, ab] = parseHexToRgb(pal.accent);
+  const atmoPulse = 0.14 + Math.sin(state.time * 1.4) * 0.04;
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  const farGlow = c.createRadialGradient(
+    CANVAS_W * 0.72 + Math.sin(state.time * 0.35) * 45,
+    CANVAS_H * 0.42,
+    25,
+    CANVAS_W * 0.72,
+    CANVAS_H * 0.42,
+    420
+  );
+  farGlow.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${atmoPulse})`);
+  farGlow.addColorStop(0.55, `rgba(${ar}, ${ag}, ${ab}, ${atmoPulse * 0.35})`);
+  farGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  c.fillStyle = farGlow;
+  c.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Subtle horizon atmospheric sheen
+  const horizonGrad = c.createLinearGradient(0, CANVAS_H * 0.65, 0, CANVAS_H);
+  horizonGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  horizonGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, ${0.14 + ph * 0.08})`);
+  c.fillStyle = horizonGrad;
+  c.fillRect(0, CANVAS_H * 0.65, CANVAS_W, CANVAS_H * 0.35);
+  c.restore();
+
   const { stars, structures, clouds, embers, windLines } = bg;
 
+  // Subtle distant parallax ridge silhouettes behind main mid-ground landmarks
+  c.fillStyle = 'rgba(2, 6, 23, 0.24)';
+  c.beginPath();
+  c.moveTo(0, CANVAS_H);
+  for (let x = 0; x <= CANVAS_W; x += 64) {
+    const wave =
+      Math.sin((x + state.time * 18) * 0.0085) * 34 +
+      Math.cos((x + state.time * 12) * 0.017) * 18;
+    c.lineTo(x, CANVAS_H - 92 + wave);
+  }
+  c.lineTo(CANVAS_W, CANVAS_H);
+  c.closePath();
+  c.fill();
+
+  // === Layer 2: Mid-Ground 20 Unique Stage Themes ===
   if (st.theme === 'clouds') {
-    const sunG = c.createRadialGradient(730, 140, 10, 730, 140, 170);
-    sunG.addColorStop(0, '#e0f2fe');
-    sunG.addColorStop(0.3, 'rgba(186,230,253,0.3)');
+    const sunG = c.createRadialGradient(730, 140, 10, 730, 140, 195);
+    sunG.addColorStop(0, '#ffffff');
+    sunG.addColorStop(0.28, 'rgba(186,230,253,0.42)');
     sunG.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = sunG;
     c.beginPath();
-    c.arc(730, 140, 170, 0, Math.PI * 2);
+    c.arc(730, 140, 195, 0, Math.PI * 2);
     c.fill();
     for (const cl of clouds) {
-      const ba = cl.layer === 0 ? 0.16 : cl.layer === 1 ? 0.24 : 0.32;
+      const ba = cl.layer === 0 ? 0.16 : cl.layer === 1 ? 0.25 : 0.34;
       c.fillStyle = `rgba(241,245,249,${ba})`;
       c.beginPath();
       c.roundRect(cl.x, cl.y, cl.w, cl.h * 0.8, cl.h * 0.5);
@@ -50,9 +96,9 @@ export function drawBackground(
       c.fill();
     }
   } else if (st.theme === 'canyon') {
-    c.fillStyle = 'rgba(253, 186, 116, 0.35)';
+    c.fillStyle = 'rgba(253, 186, 116, 0.38)';
     c.beginPath();
-    c.arc(760, 220, 85, 0, Math.PI * 2);
+    c.arc(760, 220, 88, 0, Math.PI * 2);
     c.fill();
     for (const s of structures) {
       c.fillStyle = '#451a03';
@@ -75,7 +121,7 @@ export function drawBackground(
       c.stroke();
     }
   } else if (st.theme === 'cyber') {
-    c.strokeStyle = 'rgba(232, 121, 249, 0.14)';
+    c.strokeStyle = 'rgba(232, 121, 249, 0.16)';
     c.lineWidth = 1;
     for (let y = 360; y < CANVAS_H; y += 24) {
       c.beginPath();
@@ -153,7 +199,7 @@ export function drawBackground(
     }
   } else if (st.theme === 'space') {
     const neb = c.createRadialGradient(320, 220, 20, 320, 220, 260);
-    neb.addColorStop(0, 'rgba(129, 140, 248, 0.25)');
+    neb.addColorStop(0, 'rgba(129, 140, 248, 0.28)');
     neb.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = neb;
     c.fillRect(0, 0, CANVAS_W, CANVAS_H);
@@ -201,7 +247,7 @@ export function drawBackground(
       c.fill();
     }
   } else if (st.theme === 'glacier') {
-    c.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    c.fillStyle = 'rgba(56, 189, 248, 0.16)';
     c.beginPath();
     c.moveTo(0, 120);
     for (let x = 0; x <= CANVAS_W; x += 48) {
@@ -231,7 +277,7 @@ export function drawBackground(
     c.translate(CANVAS_W * 0.65, CANVAS_H * 0.5);
     c.rotate(state.time * 0.4);
     for (let r = 60; r <= 260; r += 50) {
-      c.strokeStyle = 'rgba(240, 171, 252, 0.22)';
+      c.strokeStyle = 'rgba(240, 171, 252, 0.24)';
       c.lineWidth = 3;
       c.setLineDash([24, 16]);
       c.beginPath();
@@ -329,7 +375,7 @@ export function drawBackground(
     c.fill();
   } else if (st.theme === 'crimson_nebula') {
     const ng = c.createRadialGradient(420, 250, 30, 420, 250, 320);
-    ng.addColorStop(0, 'rgba(251, 113, 133, 0.32)');
+    ng.addColorStop(0, 'rgba(251, 113, 133, 0.34)');
     ng.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = ng;
     c.fillRect(0, 0, CANVAS_W, CANVAS_H);
@@ -348,7 +394,7 @@ export function drawBackground(
       c.save();
       c.translate(gx, gy);
       c.rotate(state.time * 0.5 * dir);
-      c.strokeStyle = 'rgba(252, 211, 77, 0.22)';
+      c.strokeStyle = 'rgba(252, 211, 77, 0.24)';
       c.lineWidth = 8;
       c.setLineDash([18, 12]);
       c.beginPath();
@@ -373,13 +419,13 @@ export function drawBackground(
     c.save();
     c.translate(CANVAS_W * 0.62, CANVAS_H * 0.5);
     c.rotate(state.time * 0.25);
-    c.strokeStyle = 'rgba(253, 224, 71, 0.28)';
+    c.strokeStyle = 'rgba(253, 224, 71, 0.3)';
     c.lineWidth = 5;
     c.setLineDash([36, 18]);
     c.beginPath();
     c.arc(0, 0, 220, 0, Math.PI * 2);
     c.stroke();
-    c.strokeStyle = 'rgba(125, 211, 252, 0.24)';
+    c.strokeStyle = 'rgba(125, 211, 252, 0.26)';
     c.beginPath();
     c.arc(0, 0, 150, 0, Math.PI * 2);
     c.stroke();
@@ -393,7 +439,7 @@ export function drawBackground(
   }
 
   // 共用速度感氣流
-  c.strokeStyle = 'rgba(255,255,255,0.1)';
+  c.strokeStyle = 'rgba(255,255,255,0.12)';
   c.lineWidth = 1.2;
   for (const w of windLines) {
     c.beginPath();
@@ -405,4 +451,89 @@ export function drawBackground(
     c.fillStyle = `rgba(255,240,245,${state.lightningAlpha})`;
     c.fillRect(0, 0, CANVAS_W, CANVAS_H);
   }
+}
+
+/**
+ * Layer 3: High-speed Foreground Parallax Atmospheric Particles (tailored per 20 stage themes).
+ * Drawn with subtle alpha / additive streaks for intense forward velocity without hurting bullet clarity.
+ */
+export function drawForegroundAtmosphere(
+  c: CanvasRenderingContext2D,
+  state: GameState,
+  bg: BackgroundProps
+): void {
+  const st = currentStage(state);
+  const theme = st.theme;
+  const accent = st.palette.accent;
+  const feverBoost = state.feverTimer > 0 ? 1.35 : 1.0;
+
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  c.lineCap = 'round';
+
+  for (const fp of bg.fgParticles) {
+    const a = fp.alpha * (state.feverTimer > 0 ? 1.25 : 1.0);
+    if (theme === 'clouds') {
+      // 高速掠過雲霧氣流帶
+      c.globalAlpha = a * 0.65;
+      c.fillStyle = '#e0f2fe';
+      c.beginPath();
+      c.roundRect(fp.x, fp.y, fp.len * 1.45, fp.size * 2.4, fp.size * 1.2);
+      c.fill();
+    } else if (theme === 'cyber' || theme === 'matrix' || theme === 'orbital') {
+      // 霓虹數位光束 / 軌道高速雷射線
+      const col =
+        theme === 'matrix' ? '#34d399' : theme === 'orbital' ? '#60a5fa' : fp.phase > 3.1 ? '#e879f9' : '#22d3ee';
+      c.globalAlpha = a * 0.9;
+      c.strokeStyle = col;
+      c.lineWidth = Math.max(1.2, fp.size * 0.65);
+      c.beginPath();
+      c.moveTo(fp.x, fp.y);
+      c.lineTo(fp.x + fp.len * feverBoost, fp.y);
+      c.stroke();
+    } else if (theme === 'ocean' || theme === 'glacier') {
+      // 暴風雨斜雨 / 暴風雪晶體
+      c.globalAlpha = a * 0.85;
+      if (theme === 'ocean') {
+        c.strokeStyle = '#99f6e4';
+        c.lineWidth = 1.3;
+        c.beginPath();
+        c.moveTo(fp.x, fp.y);
+        c.lineTo(fp.x + fp.len * 0.45, fp.y + 18);
+        c.stroke();
+      } else {
+        c.fillStyle = '#e0f2fe';
+        c.beginPath();
+        c.arc(fp.x, fp.y, fp.size * 0.95, 0, Math.PI * 2);
+        c.fill();
+      }
+    } else if (theme === 'lava' || theme === 'solar' || theme === 'junkyard' || theme === 'canyon') {
+      // 熾熱火星與高速餘燼拖尾
+      const col = theme === 'canyon' ? '#fdba74' : fp.phase > 3.1 ? '#fde047' : '#f97316';
+      c.globalAlpha = a * 0.95;
+      c.strokeStyle = col;
+      c.lineWidth = Math.max(1.4, fp.size * 0.75);
+      c.beginPath();
+      c.moveTo(fp.x, fp.y);
+      c.lineTo(fp.x + fp.len * 0.5, fp.y + 5);
+      c.stroke();
+    } else if (theme === 'hive' || theme === 'toxic') {
+      // 發光異星孢子與腐蝕霧滴
+      c.globalAlpha = a * 0.85;
+      c.fillStyle = theme === 'hive' ? '#4ade80' : '#bef264';
+      c.beginPath();
+      c.arc(fp.x, fp.y + Math.sin(state.time * 4 + fp.phase) * 6, fp.size * 1.05, 0, Math.PI * 2);
+      c.fill();
+    } else {
+      // 深空星塵 / 裂隙碎片 / 創世金光高速流線
+      c.globalAlpha = a * 0.85;
+      c.strokeStyle = accent;
+      c.lineWidth = Math.max(1.1, fp.size * 0.6);
+      c.beginPath();
+      c.moveTo(fp.x, fp.y);
+      c.lineTo(fp.x + fp.len * 0.85 * feverBoost, fp.y);
+      c.stroke();
+    }
+  }
+  c.restore();
 }

@@ -1,10 +1,11 @@
 import { getOrbitPodPositions } from '../entities/player';
 import type { GamePools } from '../entities/pools';
 import type { BackgroundProps, GameState } from '../game/gameState';
-import { drawBackground } from './backgroundRenderer';
+import { drawBackground, drawForegroundAtmosphere } from './backgroundRenderer';
 import { drawBossDreadnought } from './bossRenderer';
 import {
   drawActiveUlt,
+  drawChromaticShockFlash,
   drawEnemyBullets,
   drawHazards,
   drawHudAndOverlays,
@@ -14,8 +15,8 @@ import {
   drawPlayerBullets,
 } from './effectsRenderer';
 import { drawEnemy } from './enemyRenderer';
-import { drawGlowSprite } from './glowCache';
-import { drawPlayerShip } from './shipRenderer';
+import { drawAdditiveRing, drawGlowSprite, drawMuzzleFlash } from './glowCache';
+import { drawPlayerAfterimage, drawPlayerShip } from './shipRenderer';
 
 export class GameRenderer {
   private readonly ctx: CanvasRenderingContext2D;
@@ -31,26 +32,32 @@ export class GameRenderer {
       ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
     }
 
+    // Layer 1 & 2: Far atmospheric glow + Mid-ground 20-stage parallax silhouettes
     drawBackground(ctx, state, bg);
     drawHazards(ctx, state, pools);
     drawItems(ctx, pools);
-    drawLightningArcs(ctx, state);
     drawPlayerBullets(ctx, pools);
 
     pools.enemies.forEachActive((e) => drawEnemy(ctx, state, e));
     if (state.boss) {
       drawBossDreadnought(ctx, state, state.boss);
     }
+    drawLightningArcs(ctx, state);
 
     const p = state.player;
     if (state.running) {
+      // Dynamic afterimages trailing behind the fighter during high-speed / FEVER
+      for (let i = 0; i < state.afterimages.length; i++) {
+        drawPlayerAfterimage(ctx, state.selectedShip, state.afterimages[i]);
+      }
+
       if (p.secondary === 'orbit') {
         for (const pod of getOrbitPodPositions(state)) {
           ctx.save();
           ctx.translate(pod.x, pod.y);
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
-          drawGlowSprite(ctx, '#4ade80', 0, 0, 18, 0.72);
+          drawGlowSprite(ctx, '#4ade80', 0, 0, 20, 0.8);
           ctx.restore();
           ctx.fillStyle = 'rgba(74,222,128,0.35)';
           ctx.beginPath();
@@ -66,40 +73,77 @@ export class GameRenderer {
           ctx.restore();
         }
       }
+
+      // FEVER Golden Additive Aura (dual rotating energy rings + solar radiance)
       if (state.feverTimer > 0) {
+        const pulse = Math.sin(state.time * 22) * 3.5;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.strokeStyle = 'rgba(253, 224, 71, 0.9)';
-        ctx.lineWidth = 3.5;
+        drawGlowSprite(ctx, '#fbbf24', p.x, p.y, 48 + pulse, 0.55);
+        ctx.restore();
+        drawAdditiveRing(ctx, p.x, p.y, 34 + pulse, '#fde047', 2.8, 0.92);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(state.time * 5.2);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([12, 10]);
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 32 + Math.sin(state.time * 20) * 3, 0, Math.PI * 2);
+        ctx.arc(0, 0, 42 - pulse * 0.5, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
+
+      // Graze Electric Cyan Additive Halo
       if (state.grazeFlash > 0) {
+        const gRatio = Math.min(1, state.grazeFlash / 0.16);
+        const gRadius = 24 + (1 - gRatio) * 14;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.strokeStyle = 'rgba(125,211,252,0.9)';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 26, 0, Math.PI * 2);
-        ctx.stroke();
+        drawGlowSprite(ctx, '#38bdf8', p.x, p.y, 34, gRatio * 0.65);
         ctx.restore();
+        drawAdditiveRing(ctx, p.x, p.y, gRadius, '#7dd3fc', 2.6, gRatio * 0.95);
         ctx.save();
-        ctx.fillStyle = '#7dd3fc';
+        ctx.fillStyle = '#e0f2fe';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('GRAZE!', p.x, p.y - 30);
+        ctx.fillText('GRAZE!', p.x, p.y - 32);
         ctx.restore();
       }
+
       if (p.invuln <= 0 || Math.floor(state.time * 20) % 2 === 0) {
-        drawPlayerShip(ctx, state.selectedShip, p.x, p.y, p.bank, state.time, 1.05, true);
+        drawPlayerShip(
+          ctx,
+          state.selectedShip,
+          p.x,
+          p.y,
+          p.bank,
+          state.time,
+          1.05,
+          true,
+          p.thrustBoost,
+          state.feverTimer > 0
+        );
+        // Primary weapon muzzle flash right on nose cone
+        if (p.muzzleFlashTimer > 0) {
+          const intensity = Math.min(1, p.muzzleFlashTimer / 0.065);
+          drawMuzzleFlash(ctx, p.x + 28, p.y, p.muzzleFlashColor, intensity);
+        }
       }
     }
 
     drawActiveUlt(ctx, state);
     drawEnemyBullets(ctx, pools);
     drawParticlesAndShockwaves(ctx, pools);
+
+    // Layer 3: High-speed Foreground Parallax Atmospheric Particles
+    drawForegroundAtmosphere(ctx, state, bg);
+
+    // Full-screen chromatic aberration impact flash on Boss Armor Break / Berserk
+    drawChromaticShockFlash(ctx, state);
+
+    // Razor-sharp HUD always on top
     drawHudAndOverlays(ctx, state);
 
     ctx.restore();
