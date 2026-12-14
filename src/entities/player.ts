@@ -23,7 +23,7 @@ import {
   tryTriggerChainLightning,
 } from '../systems/tacticalChipSystem';
 import { applyDamageToBoss, applyDamageToBossTurret } from './boss';
-import { applyDamageToEnemy } from './enemy';
+import { applyDamageToEnemy, handleDynamicEventEnemyKill } from './enemy';
 import { applyDamageToMiniBoss } from './miniBoss';
 import {
   spawnArmorHitFX,
@@ -193,7 +193,17 @@ export function firePrimaryWeapon(
         spawnArmorHitFX(pools, t.x, t.y, crit.isCrit ? '#facc15' : '#e879f9', 3);
         spawnExplosion(pools, t.x, t.y, 2, '#c084fc', 110);
         if (t.kind === 'boss') {
-          applyDamageToBoss(state, crit.dmg * 1.2, false, 0.1);
+          applyDamageToBoss(
+            state,
+            crit.dmg * 1.2,
+            false,
+            0.1,
+            crit.isCrit,
+            pools,
+            t.x,
+            t.y,
+            crit.isCrit && t.d < 235
+          );
         } else if (t.kind === 'miniboss') {
           applyDamageToMiniBoss(state, pools, crit.dmg * 1.15, false, 0.1, onUltChanged);
         } else if (t.kind === 'turret') {
@@ -474,8 +484,10 @@ export function triggerUlt(
         it.subIdx = 0;
         it.t = 0;
       });
-      addScore(state, e.sizeClass === 'medium' ? 500 : 180);
       e.active = false;
+      if (!handleDynamicEventEnemyKill(state, pools, e, onUltChanged)) {
+        addScore(state, e.sizeClass === 'medium' ? 500 : 180);
+      }
     });
     pools.hazards.clear();
     if (state.miniBoss && !state.miniBoss.retreating) {
@@ -499,6 +511,177 @@ export function triggerUlt(
       state.boss.hitFlash = 0.35;
     }
   }
+}
+
+/**
+ * Converts a single enemy bullet into a homing counter-missile aimed at the nearest enemy/boss,
+ * restores +15% Ultimate charge on activation, plays crisp reflect SFX, and triggers micro hit-stop.
+ */
+function reflectEnemyBullet(
+  state: GameState,
+  pools: GamePools,
+  bx: number,
+  by: number,
+  onUltChanged: () => void
+): void {
+  const p = state.player;
+  // Find nearest enemy / mini-boss / boss turret / boss for initial launch direction
+  let tx = CANVAS_W - 160;
+  let ty = by;
+  let minD = 999999;
+  pools.enemies.forEachActive((e) => {
+    const d = (e.x - bx) ** 2 + (e.y - by) ** 2;
+    if (d < minD) {
+      minD = d;
+      tx = e.x;
+      ty = e.y;
+    }
+  });
+  if (state.miniBoss && !state.miniBoss.retreating) {
+    const d = (state.miniBoss.x - bx) ** 2 + (state.miniBoss.y - by) ** 2;
+    if (d < minD) {
+      minD = d;
+      tx = state.miniBoss.x;
+      ty = state.miniBoss.y;
+    }
+  }
+  if (state.boss && !state.boss.dying) {
+    const bs = state.boss;
+    for (const turret of bs.turrets) {
+      if (!turret.destroyed) {
+        const ttx = bs.x + turret.ox;
+        const tty = bs.y + turret.oy;
+        const d = (ttx - bx) ** 2 + (tty - by) ** 2;
+        if (d < minD) {
+          minD = d;
+          tx = ttx;
+          ty = tty;
+        }
+      }
+    }
+    const d = (bs.x - bx) ** 2 + (bs.y - by) ** 2;
+    if (d < minD) {
+      tx = bs.x;
+      ty = bs.y;
+    }
+  }
+
+  const launchAng = Math.atan2(ty - by, tx - bx) + (Math.random() - 0.5) * 0.35;
+  const initSpd = 460;
+  pools.pBullets.spawn((pb) => {
+    pb.x = bx;
+    pb.y = by;
+    pb.vx = Math.cos(launchAng) * initSpd;
+    pb.vy = Math.sin(launchAng) * initSpd;
+    pb.dmg = 4.6 + p.weaponLv * 0.9;
+    pb.type = 'reflect_missile';
+    pb.r = 6.5;
+    pb.life = 3.2;
+    pb.pierce = false;
+    pb.hitIds = null;
+    pb.aoe = 0;
+    pb.burn = 0;
+    pb.pierceDef = 0.25;
+    pb.color = '#22d3ee';
+  });
+
+  spawnArmorHitFX(pools, bx, by, '#67e8f9', 5);
+  spawnShockwave(pools, bx, by, 34, '#22d3ee');
+  p.reflectFlash = 0.22;
+  audioSys.phaseReflectPing();
+  addScore(state, 120);
+
+  if (!p.reflectUltGranted) {
+    p.reflectUltGranted = true;
+    addUltCharge(state, 15, onUltChanged);
+    state.hitStopTimer = Math.max(state.hitStopTimer, 0.052);
+    state.cameraZoomKick = Math.max(state.cameraZoomKick, 0.015);
+    state.shake = Math.max(state.shake, 5.5);
+    spawnFloatText(pools, p.x, p.y - 34, '🛡 REFLECT! +15% ULT', '#67e8f9', 1.2);
+  } else {
+    // Extra reflected bullets in the same volley still grant bonus charge & score
+    addUltCharge(state, 1.5, onUltChanged);
+  }
+}
+
+/**
+ * Active Tactical Skill: 【相位反射衝刺（Phase Reflect）】 (5s CD)
+ * - Grants 0.6s invulnerability + afterimage phase flash
+ * - Expands a 130px energy reflection field converting enemy bullets into homing counter-missiles
+ */
+export function triggerPhaseReflect(
+  state: GameState,
+  pools: GamePools,
+  moveDirX: number,
+  moveDirY: number,
+  onUltChanged: () => void,
+  onReflectChanged?: () => void
+): boolean {
+  const p = state.player;
+  if (p.reflectCd > 0 || p.reflectTimer > 0) return false;
+
+  const startX = p.x;
+  const startY = p.y;
+  p.reflectCd = p.reflectMaxCd;
+  p.reflectTimer = p.reflectMaxTimer;
+  p.invuln = Math.max(p.invuln, p.reflectMaxTimer);
+  p.reflectFlash = 0.24;
+  p.reflectUltGranted = false;
+
+  // Tactical phase blink along held direction (or phase-echo burst when stationary)
+  const dirMag = Math.hypot(moveDirX, moveDirY);
+  if (dirMag > 0.12) {
+    const nx = moveDirX / dirMag;
+    const ny = moveDirY / dirMag;
+    const dashDist = 78;
+    const endX = Math.max(28, Math.min(CANVAS_W - 40, startX + nx * dashDist));
+    const endY = Math.max(26, Math.min(CANVAS_H - 26, startY + ny * dashDist));
+    const ghosts = 5;
+    for (let i = 0; i < ghosts; i++) {
+      const t = i / ghosts;
+      state.afterimages.push({
+        x: startX + (endX - startX) * t,
+        y: startY + (endY - startY) * t,
+        bank: p.bank,
+        life: 0.28 + t * 0.1,
+        maxLife: 0.38,
+        color: '#22d3ee',
+      });
+    }
+    p.x = endX;
+    p.y = endY;
+    p.prevX = endX;
+    p.prevY = endY;
+  } else {
+    // Stationary phase shimmer afterimages
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI * 0.5) * i + 0.4;
+      state.afterimages.push({
+        x: startX + Math.cos(a) * 14,
+        y: startY + Math.sin(a) * 10,
+        bank: p.bank,
+        life: 0.3,
+        maxLife: 0.3,
+        color: '#22d3ee',
+      });
+    }
+  }
+  while (state.afterimages.length > 12) state.afterimages.shift();
+
+  spawnShockwave(pools, p.x, p.y, p.reflectRadius, '#22d3ee');
+  spawnShockwave(pools, p.x, p.y, p.reflectRadius * 0.58, '#e0f2fe');
+  audioSys.phaseReflectCast();
+
+  // Immediately convert any enemy bullets currently inside the 130px field
+  pools.eBullets.forEachActive((b) => {
+    if (Math.hypot(b.x - p.x, b.y - p.y) <= p.reflectRadius + b.r) {
+      b.active = false;
+      reflectEnemyBullet(state, pools, b.x, b.y, onUltChanged);
+    }
+  });
+
+  onReflectChanged?.();
+  return true;
 }
 
 export function damagePlayer(
@@ -554,8 +737,10 @@ export function updateActiveUlt(
         pools.hazards.clear();
         pools.enemies.forEachActive((e) => {
           spawnExplosion(pools, e.x, e.y, e.sizeClass === 'medium' ? 20 : 12, '#fbbf24', 220);
-          addScore(state, e.sizeClass === 'medium' ? 500 : 150);
           e.active = false;
+          if (!handleDynamicEventEnemyKill(state, pools, e, onUltChanged)) {
+            addScore(state, e.sizeClass === 'medium' ? 500 : 150);
+          }
         });
         if (state.miniBoss && !state.miniBoss.retreating) {
           state.miniBoss.shield = 0;
@@ -570,7 +755,7 @@ export function updateActiveUlt(
         }
         if (state.boss && !state.boss.dying) {
           state.boss.shield = 0;
-          applyDamageToBoss(state, 115 * getUltDmgMul(state), true);
+          applyDamageToBoss(state, 115 * getUltDmgMul(state), true, 0, false, pools);
           for (const turret of state.boss.turrets) {
             if (!turret.destroyed) {
               applyDamageToBossTurret(
@@ -634,7 +819,7 @@ export function updateActiveUlt(
           }
         }
         if (bs.x > p.x && Math.abs(bs.y - p.y) < beamHalfH + bs.h * 0.5) {
-          applyDamageToBoss(state, 1.35 * getUltDmgMul(state), true);
+          applyDamageToBoss(state, 1.35 * getUltDmgMul(state), true, 0, false, pools, bs.x - 45, p.y);
         }
       }
     }
@@ -658,12 +843,12 @@ export function updatePlayerBullets(
       applyDamageToEnemy(state, pools, enemy, dmg, 0, shock, onUltChanged),
     damageMiniBoss: (dmg: number) =>
       applyDamageToMiniBoss(state, pools, dmg, false, 0, onUltChanged),
-    damageBoss: (dmg: number) => applyDamageToBoss(state, dmg, false, 0),
+    damageBoss: (dmg: number) => applyDamageToBoss(state, dmg, false, 0, false, pools),
   };
 
   pools.pBullets.forEachActive((b) => {
     b.life -= dt;
-    if (b.type === 'missile' || b.type === 'drone_bolt') {
+    if (b.type === 'missile' || b.type === 'drone_bolt' || b.type === 'reflect_missile') {
       let target: { x: number; y: number } | null = null;
       let minD = 999999;
       pools.enemies.forEachActive((e) => {
@@ -698,8 +883,8 @@ export function updatePlayerBullets(
       }
       if (target) {
         const ang = Math.atan2(target.y - b.y, target.x - b.x);
-        const steer = b.type === 'drone_bolt' ? 1850 : 1450;
-        const maxSpd = b.type === 'drone_bolt' ? 680 : 580;
+        const steer = b.type === 'reflect_missile' ? 2450 : b.type === 'drone_bolt' ? 1850 : 1450;
+        const maxSpd = b.type === 'reflect_missile' ? 760 : b.type === 'drone_bolt' ? 680 : 580;
         b.vx += Math.cos(ang) * steer * dt;
         b.vy += Math.sin(ang) * steer * dt;
         const mag = Math.hypot(b.vx, b.vy);
@@ -743,7 +928,7 @@ export function updatePlayerBullets(
           }
         }
         if (Math.hypot(bs.x - cx, bs.y - cy) < b.aoe + 75) {
-          applyDamageToBoss(state, b.dmg * 0.55);
+          applyDamageToBoss(state, b.dmg * 0.55, false, 0, false, pools, cx, cy);
         }
       }
     };
@@ -906,12 +1091,24 @@ export function updatePlayerBullets(
       if (!(b.pierce && b.hitIds && b.hitIds.has('BOSS'))) {
         const hitH = bs.h * 0.48 + (b.type === 'wave' ? b.r : 0);
         if (Math.abs(b.x - bs.x) < bs.w * 0.48 && Math.abs(b.y - bs.y) < hitH) {
-          const isPointBlank = b.type === 'vulcan' && Math.hypot(bs.x - p.x, bs.y - p.y) < 210;
+          const isCloseRange = Math.hypot(bs.x - p.x, bs.y - p.y) < 235;
+          const isPointBlank = b.type === 'vulcan' && isCloseRange;
           const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
           const crit = rollChipCrit(state, pools, baseHitDmg, b.x, b.y, isPointBlank);
           const isCritHit = crit.isCrit || isPointBlank || b.pierceDef >= 0.3;
-          applyDamageToBoss(state, crit.dmg, false, b.pierceDef || 0, isCritHit);
-          if (state.floatCd <= 0) {
+          const isCloseCrit = isPointBlank || (crit.isCrit && isCloseRange);
+          applyDamageToBoss(
+            state,
+            crit.dmg,
+            false,
+            b.pierceDef || 0,
+            isCritHit,
+            pools,
+            b.x,
+            b.y,
+            isCloseCrit
+          );
+          if (state.floatCd <= 0 && bs.breakTimer <= 0) {
             if (isPointBlank) {
               spawnFloatText(pools, b.x, b.y, 'CRIT!', '#fb923c');
               state.floatCd = 0.16;
@@ -1050,6 +1247,12 @@ export function updateEnemyBullets(
     if (b.shape === 'star') b.rot += dt * 7;
     if (b.x < -36 || b.x > CANVAS_W + 36 || b.y < -36 || b.y > CANVAS_H + 36) {
       b.active = false;
+      return;
+    }
+
+    if (p.reflectTimer > 0 && Math.hypot(b.x - p.x, b.y - p.y) <= p.reflectRadius + b.r) {
+      b.active = false;
+      reflectEnemyBullet(state, pools, b.x, b.y, onUltChanged);
       return;
     }
 

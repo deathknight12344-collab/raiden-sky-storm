@@ -4366,7 +4366,19 @@ export function drawBossDreadnought(
     c.fill();
     c.stroke();
   }
-  if (bs.stunTimer > 0) {
+  if (bs.breakTimer > 0) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    const brPulse = Math.sin(time * 28) * 10;
+    drawGlowSprite(c, '#fde047', 0, 0, 138 + brPulse, 0.45);
+    drawAdditiveRing(c, 0, 0, 118 + brPulse * 0.25, '#fde047', 3.4, 0.82);
+    drawAdditiveRing(c, 0, 0, 102 - brPulse * 0.2, '#38bdf8', 2.2, 0.68);
+    c.restore();
+    c.fillStyle = '#fef08a';
+    c.font = 'bold 15px sans-serif';
+    c.textAlign = 'center';
+    c.fillText(`⚡ ARMOR BREAK! 2.0x 暴擊 (${bs.breakTimer.toFixed(1)}s)`, 0, -104);
+  } else if (bs.stunTimer > 0) {
     c.fillStyle = '#e9d5ff';
     c.font = 'bold 14px sans-serif';
     c.textAlign = 'center';
@@ -4377,7 +4389,7 @@ export function drawBossDreadnought(
   // Boss 4-Bar HP HUD
   const barW = 490;
   const barX = (CANVAS_W - barW) / 2;
-  const barY = 12;
+  const barY = 10;
   const barColors: Record<number, string> = {
     4: '#38bdf8',
     3: '#f59e0b',
@@ -4391,24 +4403,76 @@ export function drawBossDreadnought(
     1: 'rgba(0,0,0,0.78)',
   };
   c.fillStyle = nextBgColors[bs.barsLeft] || 'rgba(0,0,0,0.78)';
-  c.fillRect(barX, barY, barW, 16);
+  c.fillRect(barX, barY, barW, 15);
   c.fillStyle = barColors[bs.barsLeft] || '#ef4444';
-  c.fillRect(barX, barY, barW * Math.max(0, bs.hp / bs.maxHp), 16);
+  c.fillRect(barX, barY, barW * Math.max(0, bs.hp / bs.maxHp), 15);
   if (bs.shield > 0) {
     c.fillStyle = '#818cf8';
     c.fillRect(barX, barY, barW * Math.max(0, bs.shield / bs.maxShield), 5);
   }
-  c.strokeStyle = bs.berserk ? '#fde047' : '#ffffff';
+  c.strokeStyle = bs.breakTimer > 0 ? '#fde047' : bs.berserk ? '#fde047' : '#ffffff';
   c.lineWidth = 1.8;
-  c.strokeRect(barX, barY, barW, 16);
-  c.fillStyle = bs.berserk ? '#fde047' : '#ffffff';
+  c.strokeRect(barX, barY, barW, 15);
+
+  // Thin Yellow Boss BREAK Gauge Bar directly below HP bar
+  const breakY = barY + 18;
+  const breakH = 6;
+  const isBroken = bs.breakTimer > 0;
+  const breakRatio = isBroken
+    ? Math.max(0, bs.breakTimer / 3.5)
+    : Math.max(0, Math.min(1, bs.breakGauge / Math.max(1, bs.breakMax)));
+  c.fillStyle = 'rgba(15, 23, 42, 0.84)';
+  c.fillRect(barX, breakY, barW, breakH);
+  if (breakRatio > 0) {
+    const brGrad = c.createLinearGradient(barX, breakY, barX + barW, breakY);
+    if (isBroken) {
+      const blink = Math.floor(time * 18) % 2 === 0;
+      brGrad.addColorStop(0, blink ? '#ffffff' : '#fde047');
+      brGrad.addColorStop(0.5, '#facc15');
+      brGrad.addColorStop(1, blink ? '#38bdf8' : '#fef08a');
+    } else {
+      brGrad.addColorStop(0, '#ca8a04');
+      brGrad.addColorStop(0.55, '#facc15');
+      brGrad.addColorStop(1, '#fef08a');
+    }
+    c.fillStyle = brGrad;
+    c.fillRect(barX, breakY, barW * breakRatio, breakH);
+  }
+  c.strokeStyle = isBroken ? '#fef08a' : 'rgba(250, 204, 21, 0.72)';
+  c.lineWidth = 1;
+  c.strokeRect(barX, breakY, barW, breakH);
+
+  // Compact BREAK label + percentage on the bar edges
+  c.font = 'bold 9.5px sans-serif';
+  c.textBaseline = 'middle';
+  c.textAlign = 'left';
+  c.fillStyle = isBroken ? '#fef08a' : '#fde047';
+  c.fillText(
+    isBroken ? `⚡ ARMOR BREAK! 2.0x (${bs.breakTimer.toFixed(1)}s)` : 'BREAK',
+    barX + 4,
+    breakY + breakH * 0.5 + 0.5
+  );
+  if (!isBroken) {
+    c.textAlign = 'right';
+    c.fillStyle = '#fef9c3';
+    c.fillText(`${Math.floor(bs.breakGauge)}%`, barX + barW - 4, breakY + breakH * 0.5 + 0.5);
+  }
+
+  c.textBaseline = 'alphabetic';
+  c.fillStyle = isBroken ? '#fef08a' : bs.berserk ? '#fde047' : '#ffffff';
   c.font = 'bold 12.5px sans-serif';
   c.textAlign = 'center';
-  const defPct = Math.round(Math.min(0.42, bs.armorDef + (bs.berserk ? 0.05 : 0)) * 100);
-  const modeTag = bs.berserk ? '🔥 狂暴模式 (HP x1)' : `🛡 HP x${bs.barsLeft}`;
+  const defPct = isBroken
+    ? 0
+    : Math.round(Math.min(0.42, bs.armorDef + (bs.berserk ? 0.05 : 0)) * 100);
+  const modeTag = isBroken
+    ? '⚡ 破防暈眩 (2.0x暴擊!)'
+    : bs.berserk
+      ? '🔥 狂暴模式 (HP x1)'
+      : `🛡 HP x${bs.barsLeft}`;
   c.fillText(
     `S${state.stageIdx + 1} BOSS：${bs.name} ｜ ${modeTag} ｜ 防禦 ${defPct}%`,
     CANVAS_W / 2,
-    barY + 28
+    breakY + 18
   );
 }

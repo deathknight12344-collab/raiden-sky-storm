@@ -37,6 +37,13 @@ export interface PlayerState {
   orbitAngle: number;
   muzzleFlashTimer: number;
   muzzleFlashColor: string;
+  reflectCd: number;
+  reflectMaxCd: number;
+  reflectTimer: number;
+  reflectMaxTimer: number;
+  reflectRadius: number;
+  reflectFlash: number;
+  reflectUltGranted: boolean;
 }
 
 export interface PlayerAfterimage {
@@ -120,6 +127,10 @@ export interface BossState {
   laserCd: number;
   hitFlash: number;
   stunTimer: number;
+  breakGauge: number;
+  breakMax: number;
+  breakTimer: number;
+  breakArcCd: number;
   dying: boolean;
   dieTimer: number;
   berserkSmokeCd: number;
@@ -282,6 +293,17 @@ export interface GameState {
   boss: BossState | null;
   miniBoss: MiniBossState | null;
   miniBossSpawned: boolean;
+  dynamicEvent25Done: boolean;
+  dynamicEvent75Done: boolean;
+  dynamicEventLastType: 'golden_transport' | 'ace_squad' | null;
+  eventBannerTitle: string;
+  eventBannerSub: string;
+  eventBannerColor: string;
+  eventBannerTimer: number;
+  aceSquadActive: boolean;
+  aceSquadRemaining: number;
+  aceSquadTotal: number;
+  aceSquadKills: number;
   tacticalChips: Partial<Record<TacticalChipId, number>>;
   tacticalKillCounter: number;
   droneShootCd: number;
@@ -404,6 +426,17 @@ export function createInitialGameState(): GameState {
     boss: null,
     miniBoss: null,
     miniBossSpawned: false,
+    dynamicEvent25Done: false,
+    dynamicEvent75Done: false,
+    dynamicEventLastType: null,
+    eventBannerTitle: '',
+    eventBannerSub: '',
+    eventBannerColor: '#fbbf24',
+    eventBannerTimer: 0,
+    aceSquadActive: false,
+    aceSquadRemaining: 0,
+    aceSquadTotal: 0,
+    aceSquadKills: 0,
     tacticalChips: {},
     tacticalKillCounter: 0,
     droneShootCd: 0.4,
@@ -430,6 +463,13 @@ export function createInitialGameState(): GameState {
       orbitAngle: 0,
       muzzleFlashTimer: 0,
       muzzleFlashColor: '#38bdf8',
+      reflectCd: 0,
+      reflectMaxCd: 5.0,
+      reflectTimer: 0,
+      reflectMaxTimer: 0.6,
+      reflectRadius: 130,
+      reflectFlash: 0,
+      reflectUltGranted: false,
     },
   };
 }
@@ -441,6 +481,19 @@ export function currentStage(state: GameState): StageConfig {
 export function showBanner(state: GameState, text: string): void {
   state.bannerMsg = text;
   state.bannerTimer = 2.0;
+}
+
+export function showEventBanner(
+  state: GameState,
+  title: string,
+  sub: string,
+  color = '#fbbf24',
+  duration = 3.2
+): void {
+  state.eventBannerTitle = title;
+  state.eventBannerSub = sub;
+  state.eventBannerColor = color;
+  state.eventBannerTimer = duration;
 }
 
 export function scheduleEvent(state: GameState, delay: number, fn: () => void): void {

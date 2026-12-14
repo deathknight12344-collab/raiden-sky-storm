@@ -43,6 +43,7 @@ export class UIManager {
       onStageLoaded: () => this.onStageLoaded(),
       onSyncArmory: () => this.syncArmoryUI(),
       onUpdateUltBtn: () => this.updateUltBtn(),
+      onUpdateReflectBtn: () => this.updateReflectBtn(),
       onStageClear: (summary) => this.showStageClearScreen(summary),
       onGameOver: (summary) => this.showGameOverScreen(summary),
       onPauseChanged: (paused) => {
@@ -197,6 +198,7 @@ export class UIManager {
 
     // Multi-touch instant HUD buttons
     bindInstantButton('btn-ult', () => this.engine.triggerPlayerUlt());
+    bindInstantButton('btn-reflect', () => this.engine.triggerPlayerReflect());
     bindInstantButton('btn-ult-cycle', () => this.engine.cycleUlt());
     bindInstantButton('btn-armory', () => {
       document.getElementById('audio-panel')?.classList.add('hidden');
@@ -328,6 +330,25 @@ export class UIManager {
     if (btn) {
       btn.style.borderColor = p.ultStocks > 0 ? u.color : '#64748b';
       btn.classList.toggle('disabled', p.ultStocks <= 0);
+    }
+  }
+
+  updateReflectBtn(): void {
+    const p = this.engine.state.player;
+    const btn = document.getElementById('btn-reflect');
+    const cdEl = document.getElementById('reflect-cd');
+    const isActive = p.reflectTimer > 0;
+    const isCooling = !isActive && p.reflectCd > 0;
+    if (cdEl) {
+      cdEl.textContent = isActive
+        ? `反射 ${p.reflectTimer.toFixed(1)}s`
+        : isCooling
+          ? `${p.reflectCd.toFixed(1)}s`
+          : 'READY';
+    }
+    if (btn) {
+      btn.classList.toggle('active-field', isActive);
+      btn.classList.toggle('disabled', isCooling);
     }
   }
 

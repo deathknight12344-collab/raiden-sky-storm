@@ -5,6 +5,7 @@ import { saveSys } from './saveSystem';
 
 export interface InputCallbacks {
   onTriggerUlt: () => void;
+  onTriggerReflect?: () => void;
   onAutoPause: () => void;
   onCycleUlt?: () => void;
   onTogglePause?: () => void;
@@ -33,9 +34,12 @@ export class InputSystem {
 
   // Gamepad edge-trigger state
   private prevUltPressed = false;
+  private prevReflectPressed = false;
   private prevCyclePressed = false;
   private prevPausePressed = false;
   private gamepadConnected = false;
+  private lastGpMoveX = 0;
+  private lastGpMoveY = 0;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly state: GameState;
@@ -57,15 +61,34 @@ export class InputSystem {
     return this.gamepadConnected;
   }
 
+  /** Returns current directional intent vector (keyboard + gamepad) for tactical dashes */
+  getMoveIntent(): { x: number; y: number } {
+    let dx = this.lastGpMoveX;
+    let dy = this.lastGpMoveY;
+    if (this.keys['ArrowLeft'] || this.keys['KeyA']) dx -= 1;
+    if (this.keys['ArrowRight'] || this.keys['KeyD']) dx += 1;
+    if (this.keys['ArrowUp'] || this.keys['KeyW']) dy -= 1;
+    if (this.keys['ArrowDown'] || this.keys['KeyS']) dy += 1;
+    const mag = Math.hypot(dx, dy);
+    if (mag > 1) {
+      dx /= mag;
+      dy /= mag;
+    }
+    return { x: dx, y: dy };
+  }
+
   /**
    * Polls connected Bluetooth/USB gamepads via Web Gamepad API:
    * - Left analog stick (axes[0], axes[1]) & D-pad (buttons[12..15]) -> movement
    * - A (button 0) / X (button 2) -> trigger Ultimate
-   * - B (button 1) / Y (button 3) -> cycle Ultimate
+   * - B (button 1) / R1 (button 5) -> trigger Phase Reflect
+   * - Y (button 3) / L1 (button 4) -> cycle Ultimate
    * - Start (button 9) -> toggle Pause
    */
   pollGamepad(): GamepadMoveVector {
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      this.lastGpMoveX = 0;
+      this.lastGpMoveY = 0;
       return { moveX: 0, moveY: 0, connected: false };
     }
 
@@ -81,9 +104,12 @@ export class InputSystem {
 
     if (!activePad) {
       this.prevUltPressed = false;
+      this.prevReflectPressed = false;
       this.prevCyclePressed = false;
       this.prevPausePressed = false;
       this.gamepadConnected = false;
+      this.lastGpMoveX = 0;
+      this.lastGpMoveY = 0;
       return { moveX: 0, moveY: 0, connected: false };
     }
 
@@ -104,8 +130,16 @@ export class InputSystem {
     }
     this.prevUltPressed = ultPressed;
 
-    // B (1) or Y (3): cycle Ultimate
-    const cyclePressed = isButtonPressed(activePad, 1) || isButtonPressed(activePad, 3);
+    // B (1) or R1 (5): trigger Phase Reflect
+    const reflectPressed = isButtonPressed(activePad, 1) || isButtonPressed(activePad, 5);
+    if (reflectPressed && !this.prevReflectPressed && this.state.running && !this.state.paused) {
+      audioSys.init();
+      this.callbacks.onTriggerReflect?.();
+    }
+    this.prevReflectPressed = reflectPressed;
+
+    // Y (3) or L1 (4): cycle Ultimate
+    const cyclePressed = isButtonPressed(activePad, 3) || isButtonPressed(activePad, 4);
     if (cyclePressed && !this.prevCyclePressed && this.state.running && !this.state.paused) {
       audioSys.init();
       this.callbacks.onCycleUlt?.();
@@ -133,6 +167,8 @@ export class InputSystem {
       moveY /= mag;
     }
 
+    this.lastGpMoveX = moveX;
+    this.lastGpMoveY = moveY;
     return { moveX, moveY, connected: true };
   }
 
@@ -149,6 +185,14 @@ export class InputSystem {
       this.keys[e.code] = true;
       if (e.code === 'Space' && this.state.running && !this.state.paused) {
         this.callbacks.onTriggerUlt();
+      } else if (
+        !e.repeat &&
+        (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') &&
+        this.state.running &&
+        !this.state.paused
+      ) {
+        audioSys.init();
+        this.callbacks.onTriggerReflect?.();
       }
     });
 
@@ -165,8 +209,11 @@ export class InputSystem {
     window.addEventListener('gamepaddisconnected', () => {
       this.gamepadConnected = false;
       this.prevUltPressed = false;
+      this.prevReflectPressed = false;
       this.prevCyclePressed = false;
       this.prevPausePressed = false;
+      this.lastGpMoveX = 0;
+      this.lastGpMoveY = 0;
       this.callbacks.onGamepadChange?.(false, '');
     });
 

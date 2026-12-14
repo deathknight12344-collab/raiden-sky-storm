@@ -3,7 +3,7 @@ import { spawnBoss } from '../entities/boss';
 import { spawnEnemy } from '../entities/enemy';
 import { spawnMiniBoss } from '../entities/miniBoss';
 import { spawnEnemyBullet, spawnExplosion, type GamePools } from '../entities/pools';
-import { currentStage, scheduleEvent, type GameState } from '../game/gameState';
+import { currentStage, scheduleEvent, showEventBanner, type GameState } from '../game/gameState';
 import { audioSys } from './audioSystem';
 
 export function updateStageHazards(state: GameState, pools: GamePools, dt: number): void {
@@ -301,12 +301,79 @@ export function updateHazards(
   });
 }
 
+function triggerDynamicStageEvent(state: GameState, pools: GamePools): void {
+  // Choose between Golden Transport Intercept & Ace Squad Ambush (avoid repeating back-to-back)
+  const eventType: 'golden_transport' | 'ace_squad' =
+    state.dynamicEventLastType === 'golden_transport'
+      ? 'ace_squad'
+      : state.dynamicEventLastType === 'ace_squad'
+        ? 'golden_transport'
+        : Math.random() < 0.5
+          ? 'golden_transport'
+          : 'ace_squad';
+
+  state.dynamicEventLastType = eventType;
+  audioSys.eventAlert();
+
+  if (eventType === 'golden_transport') {
+    showEventBanner(
+      state,
+      '💰 突發事件【黃金運輸機攔截】',
+      '高速裝甲金庫機橫越空域！10 秒內擊破爆出海量金幣雨＋武器升級晶片！',
+      '#fde047',
+      3.4
+    );
+    scheduleEvent(state, 0.45, () => {
+      if (state.running && !state.boss) {
+        spawnEnemy(state, pools, 'golden_vault', CANVAS_H * (0.28 + Math.random() * 0.44));
+      }
+    });
+  } else {
+    showEventBanner(
+      state,
+      '⚡ 突發事件【王牌小隊伏擊】',
+      '3 架黃金精英戰機協同包夾！全滅後立即推進 FEVER 超頻狀態！',
+      '#fb923c',
+      3.4
+    );
+    state.aceSquadActive = true;
+    state.aceSquadTotal = 3;
+    state.aceSquadRemaining = 3;
+    state.aceSquadKills = 0;
+
+    // 3 coordinated pincer ace fighters: top-right, bottom-right, and mid-flank
+    scheduleEvent(state, 0.35, () => {
+      if (state.running && !state.boss) {
+        spawnEnemy(state, pools, 'ace_elite', CANVAS_H * 0.2, 0, false, 0);
+      }
+    });
+    scheduleEvent(state, 0.55, () => {
+      if (state.running && !state.boss) {
+        spawnEnemy(state, pools, 'ace_elite', CANVAS_H * 0.8, 0, false, 1);
+      }
+    });
+    scheduleEvent(state, 0.78, () => {
+      if (state.running && !state.boss) {
+        spawnEnemy(state, pools, 'ace_elite', CANVAS_H * 0.5, 0, false, 2);
+      }
+    });
+  }
+}
+
 export function updateCurrentStage(state: GameState, pools: GamePools, dt: number): void {
   if (state.boss) return;
   const st = currentStage(state);
   const dur = st.duration;
   const wLen = dur / 4;
   state.stageElapsed = Math.min(dur, state.stageElapsed + dt);
+
+  // 25% progress Dynamic Stage Event roll
+  if (state.mode === 'campaign' && !state.dynamicEvent25Done && state.stageElapsed >= dur * 0.25) {
+    state.dynamicEvent25Done = true;
+    if (Math.random() < 0.78) {
+      triggerDynamicStageEvent(state, pools);
+    }
+  }
 
   // Mid-stage 50% progress Bounty Elite Warship (Mini-Boss)
   if (
@@ -317,6 +384,15 @@ export function updateCurrentStage(state: GameState, pools: GamePools, dt: numbe
   ) {
     state.miniBossSpawned = true;
     spawnMiniBoss(state);
+  }
+
+  // 75% progress Dynamic Stage Event roll (higher chance if 25% did not trigger)
+  if (state.mode === 'campaign' && !state.dynamicEvent75Done && state.stageElapsed >= dur * 0.75) {
+    state.dynamicEvent75Done = true;
+    const chance = state.dynamicEventLastType === null ? 0.92 : 0.75;
+    if (Math.random() < chance) {
+      triggerDynamicStageEvent(state, pools);
+    }
   }
 
   state.waveTimer += dt;
