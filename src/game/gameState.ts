@@ -5,6 +5,7 @@ import type {
   BossStyle,
   DifficultyConfig,
   DifficultyKey,
+  GameMode,
   PrimaryWeaponId,
   SecondaryWeaponId,
   ShipId,
@@ -145,6 +146,8 @@ export interface BackgroundProps {
 export interface GameState {
   running: boolean;
   paused: boolean;
+  mode: GameMode;
+  bossRushStreak: number;
   selectedShip: ShipId;
   selectedStartUlt: UltId;
   selectedStartStage: number;
@@ -237,6 +240,8 @@ export function createInitialGameState(): GameState {
   return {
     running: false,
     paused: false,
+    mode: 'campaign',
+    bossRushStreak: 0,
     selectedShip: 'valkyrie',
     selectedStartUlt: 'nuke',
     selectedStartStage: 1,

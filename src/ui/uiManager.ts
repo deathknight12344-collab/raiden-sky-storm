@@ -43,6 +43,9 @@ export class UIManager {
         const btn = document.getElementById('btn-pause');
         if (btn) btn.textContent = paused ? '繼續' : '暫停';
       },
+      onGamepadChanged: (connected) => {
+        this.syncGamepadUI(connected);
+      },
     });
 
     this.bindStaticControls();
@@ -51,8 +54,16 @@ export class UIManager {
     this.renderStartStageButtons();
     this.syncStartUltButtons();
     this.syncAudioUI();
+    this.syncGamepadUI(this.engine.input.isGamepadConnected());
     spriteLoader.onShipSpriteLoaded(() => this.renderShipSelectUI());
     audioSys.onStateChange(() => this.syncAudioUI());
+  }
+
+  private syncGamepadUI(connected: boolean): void {
+    const el = document.getElementById('gamepad-status');
+    if (!el) return;
+    el.textContent = connected ? '🎮 手把已連線' : '🎮 手把待命';
+    el.classList.toggle('connected', connected);
   }
 
   private syncAudioUI(): void {
@@ -108,6 +119,10 @@ export class UIManager {
       document.getElementById(`btn-diff-${diffKey}`)?.addEventListener('click', () => {
         this.engine.startGame(diffKey);
       });
+    });
+
+    document.getElementById('btn-boss-rush')?.addEventListener('click', () => {
+      this.engine.startBossRush();
     });
 
     // Armory fixed buttons
@@ -322,6 +337,8 @@ export class UIManager {
     if (hsEl) hsEl.textContent = `🏆 歷史最高分：${saveSys.data.highScore.toLocaleString()}`;
     const cEl = document.getElementById('start-coins');
     if (cEl) cEl.textContent = `🪙 金幣：${saveSys.data.coins.toLocaleString()}`;
+    const brEl = document.getElementById('start-bossrush-best');
+    if (brEl) brEl.textContent = `🔥 魔王連戰最佳：${saveSys.data.bossRushBest} 連勝`;
 
     const rankColors: Record<StageRank, string> = {
       S: '#fbbf24',
@@ -452,11 +469,18 @@ export class UIManager {
     document.getElementById('hud-controls')?.classList.add('hidden');
     document.getElementById('armory-panel')?.classList.add('hidden');
 
+    const isBossRush = summary.mode === 'boss_rush';
     const titleEl = document.getElementById('end-title');
     if (titleEl) {
-      titleEl.textContent = summary.isFinal
-        ? '🏆 ALL 20 STAGES CLEAR! 🏆'
-        : `STAGE ${summary.stageId} CLEAR!`;
+      if (isBossRush) {
+        titleEl.textContent = summary.isFinal
+          ? '🏆 BOSS RUSH 20 連勝制霸！🏆'
+          : `🔥 BOSS RUSH ${summary.bossRushStreak}/20 擊破！`;
+      } else {
+        titleEl.textContent = summary.isFinal
+          ? '🏆 ALL 20 STAGES CLEAR! 🏆'
+          : `STAGE ${summary.stageId} CLEAR!`;
+      }
     }
 
     const bonusStr = summary.bonusTags.length
@@ -468,13 +492,26 @@ export class UIManager {
 
     const statsEl = document.getElementById('end-stats');
     if (statsEl) {
-      statsEl.innerHTML =
-        `擊破魔王：<b>${summary.bossName}</b><br>` +
-        `總分：<b>${summary.score.toLocaleString()}</b> ｜ 本關獲得：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>) ｜ 評價：<b style="color:#fbbf24;font-size:22px;">${summary.rank}</b>` +
-        (summary.isFinal
-          ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜全破《雷電：蒼穹風暴》全部 20 大關卡！</span>' +
-            unlockMsg
-          : '<br><span style="color:#7dd3fc;">可先進入「機庫改裝」強化戰機，再挑戰下一關！</span>');
+      if (isBossRush) {
+        const newBestTag = summary.isNewBossRushBest
+          ? ' <b style="color:#fde047;">🆕 新紀錄！</b>'
+          : '';
+        statsEl.innerHTML =
+          `擊破魔王：<b>S${summary.stageId} ${summary.bossName}</b><br>` +
+          `當前連勝：<b style="color:#fb7185;">${summary.bossRushStreak} / 20</b> ｜ 最佳連勝：<b style="color:#fbbf24;">${summary.bossRushBest}</b>${newBestTag}<br>` +
+          `護盾回復：<b style="color:#38bdf8;">+${summary.healedShield} 格 (${summary.playerHp}/${summary.playerMaxHp})</b> ｜ 高額金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>)` +
+          (summary.isFinal
+            ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜單挑連續擊破全 20 隻魔王！稱霸蒼穹！</span>'
+            : '<br><span style="color:#7dd3fc;">主武火力 +1・大絕 +1，準備迎戰下一隻魔王！</span>');
+      } else {
+        statsEl.innerHTML =
+          `擊破魔王：<b>${summary.bossName}</b><br>` +
+          `總分：<b>${summary.score.toLocaleString()}</b> ｜ 本關獲得：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>) ｜ 評價：<b style="color:#fbbf24;font-size:22px;">${summary.rank}</b>` +
+          (summary.isFinal
+            ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜全破《雷電：蒼穹風暴》全部 20 大關卡！</span>' +
+              unlockMsg
+            : '<br><span style="color:#7dd3fc;">可先進入「機庫改裝」強化戰機，再挑戰下一關！</span>');
+      }
     }
 
     const actionsEl = document.getElementById('end-actions');
@@ -483,9 +520,20 @@ export class UIManager {
         actionsEl.innerHTML =
           `<button class="btn" id="end-btn-hangar" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>` +
           `<button class="btn btn-normal" id="end-btn-menu">返回主選單</button>` +
-          `<button class="btn btn-easy" id="end-btn-restart">從頭再挑戰</button>`;
+          `<button class="btn ${isBossRush ? 'btn-boss-rush' : 'btn-easy'}" id="end-btn-restart">${
+            isBossRush ? '🔥 再戰魔王連戰' : '從頭再挑戰'
+          }</button>`;
         document.getElementById('end-btn-restart')?.addEventListener('click', () => {
-          this.engine.startGame(this.engine.state.diffKey);
+          if (isBossRush) this.engine.startBossRush();
+          else this.engine.startGame(this.engine.state.diffKey);
+        });
+      } else if (isBossRush) {
+        actionsEl.innerHTML =
+          `<button class="btn" id="end-btn-hangar" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>` +
+          `<button class="btn btn-boss-rush" id="end-btn-next">🔥 迎戰 S${summary.stageId + 1}：${summary.nextBossName ?? ''} ➔</button>` +
+          `<button class="btn btn-normal" id="end-btn-menu">返回選單</button>`;
+        document.getElementById('end-btn-next')?.addEventListener('click', () => {
+          this.engine.loadStage(this.engine.state.stageIdx + 1, true, true);
         });
       } else {
         actionsEl.innerHTML =
@@ -511,27 +559,40 @@ export class UIManager {
     document.getElementById('hud-controls')?.classList.add('hidden');
     document.getElementById('armory-panel')?.classList.add('hidden');
 
+    const isBossRush = summary.mode === 'boss_rush';
     const titleEl = document.getElementById('end-title');
-    if (titleEl) titleEl.textContent = 'MISSION FAILED';
+    if (titleEl) {
+      titleEl.textContent = isBossRush ? '🔥 BOSS RUSH ENDED' : 'MISSION FAILED';
+    }
 
     const statsEl = document.getElementById('end-stats');
     if (statsEl) {
-      statsEl.innerHTML =
-        `陣亡關卡：Stage ${summary.stageId} ${summary.stageName} ｜ 難度：${summary.diffName}<br>` +
-        `最終分數：<b>${summary.score.toLocaleString()}</b> ｜ 獲得金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b> (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>)`;
+      if (isBossRush) {
+        statsEl.innerHTML =
+          `止步於：<b>Stage ${summary.stageId} ${summary.stageName} 魔王</b><br>` +
+          `本次連勝：<b style="color:#fb7185;">${summary.bossRushStreak} 勝</b> ｜ 歷史最佳：<b style="color:#fbbf24;">${summary.bossRushBest} 連勝</b><br>` +
+          `最終分數：<b>${summary.score.toLocaleString()}</b> ｜ 補貼金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b> (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>)`;
+      } else {
+        statsEl.innerHTML =
+          `陣亡關卡：Stage ${summary.stageId} ${summary.stageName} ｜ 難度：${summary.diffName}<br>` +
+          `最終分數：<b>${summary.score.toLocaleString()}</b> ｜ 獲得金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b> (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>)`;
+      }
     }
 
     const actionsEl = document.getElementById('end-actions');
     if (actionsEl) {
       actionsEl.innerHTML =
         `<button class="btn" id="end-btn-hangar" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>` +
-        `<button class="btn btn-easy" id="end-btn-retry">重試 Stage ${summary.stageId}</button>` +
+        `<button class="btn ${isBossRush ? 'btn-boss-rush' : 'btn-easy'}" id="end-btn-retry">${
+          isBossRush ? '🔥 重新挑戰魔王連戰' : `重試 Stage ${summary.stageId}`
+        }</button>` +
         `<button class="btn btn-normal" id="end-btn-menu">更換戰機 / 選關</button>`;
       document.getElementById('end-btn-hangar')?.addEventListener('click', () => {
         this.openHangar('end');
       });
       document.getElementById('end-btn-retry')?.addEventListener('click', () => {
-        this.engine.loadStage(this.engine.state.stageIdx, false);
+        if (isBossRush) this.engine.startBossRush();
+        else this.engine.loadStage(this.engine.state.stageIdx, false);
       });
       document.getElementById('end-btn-menu')?.addEventListener('click', () => {
         this.showStartScreen();

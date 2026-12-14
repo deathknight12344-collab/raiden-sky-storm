@@ -650,6 +650,16 @@ export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameSta
       63
     );
 
+    if (state.mode === 'boss_rush') {
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText(
+        `🔥 BOSS RUSH ${st.id}/20 ｜ 連勝：${state.bossRushStreak} (最佳：${saveSys.data.bossRushBest})`,
+        16,
+        80
+      );
+    }
+
     if (!state.boss) {
       const pw = 240;
       const px = (CANVAS_W - pw) / 2;

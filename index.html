@@ -90,10 +90,12 @@
   <!-- Start Screen -->
   <div id="screen-start" class="overlay">
     <h1>雷電：蒼穹風暴</h1>
-    <div class="subtitle">v14.1 Modular Neon Edition — 5戰機 × 20關卡 × 4血條魔王 × 10段機庫</div>
-    <div style="display:flex;gap:12px;align-items:center;justify-content:center;margin-bottom:6px;flex-wrap:wrap;">
+    <div class="subtitle">v14.1 Modular Neon Edition — 5戰機 × 20關卡 × 魔王連戰 × 藍牙手把支援</div>
+    <div style="display:flex;gap:10px;align-items:center;justify-content:center;margin-bottom:6px;flex-wrap:wrap;">
       <span id="start-highscore" style="font-size:12px;color:#fbbf24;font-weight:bold;">🏆 歷史最高分：0</span>
       <span id="start-coins" style="font-size:12px;color:#fde047;font-weight:bold;">🪙 金幣：0</span>
+      <span id="start-bossrush-best" style="font-size:12px;color:#fb7185;font-weight:bold;">🔥 魔王連戰最佳：0 連勝</span>
+      <span id="gamepad-status" class="gamepad-pill">🎮 手把待命</span>
       <button id="btn-open-hangar-start" class="chip-btn active" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>
     </div>
 
@@ -110,7 +112,7 @@
       <button id="start-ult-emp" class="chip-btn">🌀 時空電磁風暴</button>
     </div>
 
-    <div class="section-label">4. 選擇難度立即出擊</div>
+    <div class="section-label">4. 選擇難度或進入魔王連戰</div>
     <div class="diff-group">
       <button id="btn-diff-easy" class="btn btn-easy">
         簡單模式
@@ -123,6 +125,10 @@
       <button id="btn-diff-hell" class="btn btn-hell">
         地獄模式
         <small>3格護盾・高密高速彈幕</small>
+      </button>
+      <button id="btn-boss-rush" class="btn btn-boss-rush">
+        🔥 魔王連戰
+        <small>S1→S20 單挑連打・每勝回2盾＋高額金幣</small>
       </button>
     </div>
   </div>

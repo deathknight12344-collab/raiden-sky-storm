@@ -2,7 +2,7 @@ import { CANVAS_H, CANVAS_W, DIFFICULTY } from '../config/constants';
 import { SHIPS } from '../config/ships';
 import { STAGES } from '../config/stages';
 import { PRIMARY_WEAPONS, SECONDARY_WEAPONS, ULTIMATES, ULT_ORDER } from '../config/weapons';
-import { updateBoss } from '../entities/boss';
+import { spawnBoss, updateBoss } from '../entities/boss';
 import { updateEnemies } from '../entities/enemy';
 import {
   damagePlayer,
@@ -16,9 +16,9 @@ import {
 } from '../entities/player';
 import { createGamePools, type GamePools } from '../entities/pools';
 import { GameRenderer } from '../renderer/renderer';
-import { audioSys } from '../systems/audioSystem';
+import { audioSys } from '../systems/audio';
 import { updateGrazeFeverTimers } from '../systems/grazeFeverSystem';
-import { InputSystem } from '../systems/inputSystem';
+import { InputSystem, type GamepadMoveVector } from '../systems/inputSystem';
 import { saveSys } from '../systems/saveSystem';
 import { updateCurrentStage, updateHazards, updateStageHazards } from '../systems/stageSystem';
 import {
@@ -31,6 +31,7 @@ import {
 } from './gameState';
 import type {
   DifficultyKey,
+  GameMode,
   PrimaryWeaponId,
   SecondaryWeaponId,
   ShipId,
@@ -39,9 +40,11 @@ import type {
 } from './types';
 
 export interface StageClearSummary {
+  mode: GameMode;
   stageId: number;
   stageName: string;
   nextStageName: string | null;
+  nextBossName: string | null;
   bossName: string;
   isFinal: boolean;
   score: number;
@@ -50,15 +53,24 @@ export interface StageClearSummary {
   bonusTags: string[];
   rank: StageRank;
   unlockedShipName: string | null;
+  bossRushStreak: number;
+  bossRushBest: number;
+  isNewBossRushBest: boolean;
+  healedShield: number;
+  playerHp: number;
+  playerMaxHp: number;
 }
 
 export interface GameOverSummary {
+  mode: GameMode;
   stageId: number;
   stageName: string;
   diffName: string;
   score: number;
   earnedCoins: number;
   totalCoins: number;
+  bossRushStreak: number;
+  bossRushBest: number;
 }
 
 export interface EngineUIHooks {
@@ -68,6 +80,7 @@ export interface EngineUIHooks {
   onStageClear: (summary: StageClearSummary) => void;
   onGameOver: (summary: GameOverSummary) => void;
   onPauseChanged: (paused: boolean) => void;
+  onGamepadChanged?: (connected: boolean, name: string) => void;
 }
 
 export class GameEngine {
@@ -90,6 +103,19 @@ export class GameEngine {
     this.input = new InputSystem(canvas, this.state, {
       onTriggerUlt: () => this.triggerPlayerUlt(),
       onAutoPause: () => this.autoPauseGame(),
+      onCycleUlt: () => this.cycleUlt(),
+      onTogglePause: () => this.togglePause(),
+      onGamepadChange: (connected, name) => {
+        if (this.state.running) {
+          showBanner(
+            this.state,
+            connected
+              ? '🎮 已連接藍牙手把（左類比移動・A/X 施放大絕）'
+              : '🎮 手把已斷線，切回鍵盤／觸控'
+          );
+        }
+        this.hooks?.onGamepadChanged?.(connected, name);
+      },
     });
   }
 
@@ -105,7 +131,8 @@ export class GameEngine {
       const dt = Math.min(0.05, (now - this.lastTime) / 1000);
       this.lastTime = now;
       try {
-        this.update(dt);
+        const gp = this.input.pollGamepad();
+        this.update(dt, gp);
         this.renderer.draw(this.state, this.pools, this.bg);
       } catch (err) {
         console.error('Game loop error:', err);
@@ -130,19 +157,34 @@ export class GameEngine {
 
   startGame(diffKey: DifficultyKey): void {
     audioSys.init();
+    this.state.mode = 'campaign';
+    this.state.bossRushStreak = 0;
     this.state.diffKey = diffKey;
     this.state.diff = DIFFICULTY[diffKey];
     this.loadStage(this.state.selectedStartStage - 1, false);
   }
 
-  loadStage(idx: number, keepPlayer = false): void {
+  startBossRush(diffKey: DifficultyKey = 'normal'): void {
+    audioSys.init();
+    this.state.mode = 'boss_rush';
+    this.state.bossRushStreak = 0;
+    this.state.diffKey = diffKey;
+    this.state.diff = DIFFICULTY[diffKey];
+    this.loadStage(0, false, true);
+  }
+
+  loadStage(idx: number, keepPlayer = false, forceBossRush?: boolean): void {
     const s = this.state;
+    if (forceBossRush !== undefined) {
+      s.mode = forceBossRush ? 'boss_rush' : 'campaign';
+    }
+    const isBossRush = s.mode === 'boss_rush';
     s.stageIdx = Math.max(0, Math.min(STAGES.length - 1, idx));
     const st = currentStage(s);
     s.running = true;
     s.paused = false;
-    s.stageElapsed = 0;
-    s.wave = 1;
+    s.stageElapsed = isBossRush ? st.duration : 0;
+    s.wave = isBossRush ? 5 : 1;
     s.waveTimer = 0;
     s.stageScoreStart = keepPlayer ? s.score : 0;
     s.stageTookDamage = false;
@@ -150,9 +192,9 @@ export class GameEngine {
     s.waveSubTimer = 0.5;
     s.midEventDone = false;
     s.hazardCd = 3.2;
-    s.skyPhase = 0;
+    s.skyPhase = isBossRush ? 0.65 : 0;
     s.lightningAlpha = 0;
-    s.warningTimer = 0;
+    s.warningTimer = isBossRush ? 0.9 : 0;
     s.shake = 0;
     s.ultActive = null;
     s.boss = null;
@@ -169,6 +211,7 @@ export class GameEngine {
       s.comboTimer = 0;
       s.grazeCount = 0;
       s.feverTimer = 0;
+      if (isBossRush) s.bossRushStreak = 0;
       const sCfg = SHIPS[s.selectedShip] || SHIPS.valkyrie;
       s.player = {
         x: 140,
@@ -177,12 +220,12 @@ export class GameEngine {
         bank: 0,
         hp: shipMaxHp,
         maxHp: shipMaxHp,
-        invuln: 1.0,
+        invuln: 1.2,
         primary: sCfg.primary,
-        weaponLv: 1,
+        weaponLv: isBossRush ? 2 : 1,
         secondary: sCfg.secondary,
         ultType: s.selectedStartUlt,
-        ultStocks: s.selectedShip === 'violet' ? 2 : 1,
+        ultStocks: isBossRush ? 2 : s.selectedShip === 'violet' ? 2 : 1,
         maxUltStocks: 3,
         ultCharge: 0,
         shootCd: 0,
@@ -191,18 +234,28 @@ export class GameEngine {
       };
     } else {
       s.player.maxHp = shipMaxHp;
-      const healAmt = s.diffKey === 'hell' ? 1 : 2;
-      s.player.hp = Math.min(shipMaxHp, s.player.hp + healAmt);
+      if (!isBossRush) {
+        const healAmt = s.diffKey === 'hell' ? 1 : 2;
+        s.player.hp = Math.min(shipMaxHp, s.player.hp + healAmt);
+      } else {
+        // Boss Rush 每勝一戰已於結算回復 2 格護盾，此處同步升級火力
+        s.player.weaponLv = Math.min(5, s.player.weaponLv + 1);
+      }
       s.player.ultStocks = Math.min(s.player.maxUltStocks, s.player.ultStocks + 1);
       s.player.invuln = 1.5;
       if (s.selectedShip === 'seraph') s.feverTimer = 8.0;
     }
 
     this.pools.clearAll();
-    showBanner(s, `STAGE ${st.id}：${st.name} — 出擊！`);
+    if (isBossRush) {
+      showBanner(s, `🔥 BOSS RUSH ${st.id}/20：${st.boss.name} 來襲！`);
+      spawnBoss(s);
+    } else {
+      showBanner(s, `STAGE ${st.id}：${st.name} — 出擊！`);
+      audioSys.startBgm('normal', s.stageIdx, () => s.running && !s.paused);
+    }
     this.hooks?.onStageLoaded();
     this.hooks?.onSyncArmory();
-    audioSys.startBgm('normal', s.stageIdx, () => s.running && !s.paused);
   }
 
   togglePause(): boolean {
@@ -296,9 +349,14 @@ export class GameEngine {
 
     const st = currentStage(s);
     const isFinal = s.stageIdx >= STAGES.length - 1;
+    const isBossRush = s.mode === 'boss_rush';
     const stagePts = Math.max(0, s.score - s.stageScoreStart);
-    let earnedCoins = Math.max(10, Math.floor(stagePts / 350));
+
     const bonusTags: string[] = [];
+    let earnedCoins = isBossRush
+      ? 60 + st.id * 18
+      : Math.max(10, Math.floor(stagePts / 350));
+
     if (!s.stageTookDamage) {
       const b = Math.round(earnedCoins * 0.4);
       earnedCoins += b;
@@ -308,10 +366,26 @@ export class GameEngine {
       earnedCoins += 15;
       bonusTags.push('擦彈達人+15🪙');
     }
+
+    let isNewBossRushBest = false;
+    let healedShield = 0;
+    if (isBossRush) {
+      s.bossRushStreak++;
+      isNewBossRushBest = saveSys.recordBossRushBest(s.bossRushStreak);
+      // 每打贏一隻魔王回復 2 格護盾
+      const beforeHp = s.player.hp;
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 2);
+      healedShield = s.player.hp - beforeHp;
+      if (isFinal) {
+        earnedCoins += 500;
+        bonusTags.push('全制霸大獎+500🪙');
+      }
+    }
+
     saveSys.addCoins(earnedCoins);
 
     let unlockedShipName: string | null = null;
-    if (isFinal) {
+    if (isFinal && !isBossRush) {
       const newlyUnlocked = saveSys.markDiffCleared(s.diffKey);
       if (newlyUnlocked) {
         unlockedShipName =
@@ -326,12 +400,16 @@ export class GameEngine {
     const rank: StageRank =
       s.player.hp >= s.player.maxHp ? 'S' : s.player.hp >= 2 ? 'A' : 'B';
     saveSys.recordScore(s.score);
-    saveSys.recordRank(st.id, rank);
+    if (!isBossRush) {
+      saveSys.recordRank(st.id, rank);
+    }
 
     this.hooks?.onStageClear({
+      mode: s.mode,
       stageId: st.id,
       stageName: st.name,
       nextStageName: isFinal ? null : STAGES[s.stageIdx + 1].name,
+      nextBossName: isFinal ? null : STAGES[s.stageIdx + 1].boss.name,
       bossName: st.boss.name,
       isFinal,
       score: s.score,
@@ -340,6 +418,12 @@ export class GameEngine {
       bonusTags,
       rank,
       unlockedShipName,
+      bossRushStreak: s.bossRushStreak,
+      bossRushBest: saveSys.data.bossRushBest,
+      isNewBossRushBest,
+      healedShield,
+      playerHp: s.player.hp,
+      playerMaxHp: s.player.maxHp,
     });
   }
 
@@ -355,23 +439,31 @@ export class GameEngine {
     const earnedCoins = Math.floor(stagePts / 600);
     saveSys.addCoins(earnedCoins);
 
+    if (s.mode === 'boss_rush') {
+      saveSys.recordBossRushBest(s.bossRushStreak);
+    }
+
     this.hooks?.onGameOver({
+      mode: s.mode,
       stageId: st.id,
       stageName: st.name,
       diffName: s.diff.name,
       score: s.score,
       earnedCoins,
       totalCoins: saveSys.data.coins,
+      bossRushStreak: s.bossRushStreak,
+      bossRushBest: saveSys.data.bossRushBest,
     });
   }
 
-  private update(dt: number): void {
+  private update(dt: number, gp: GamepadMoveVector = { moveX: 0, moveY: 0, connected: false }): void {
     const s = this.state;
     if (!s.running || s.paused) return;
 
     s.time += dt;
     if (s.shake > 0) s.shake = Math.max(0, s.shake - dt * 28);
     if (s.bannerTimer > 0) s.bannerTimer -= dt;
+    if (s.warningTimer > 0 && s.boss) s.warningTimer = Math.max(0, s.warningTimer - dt);
     if (s.floatCd > 0) s.floatCd -= dt;
     updateGrazeFeverTimers(s, dt);
 
@@ -399,6 +491,13 @@ export class GameEngine {
     if (keys['ArrowRight'] || keys['KeyD']) p.x += kSpd * dt;
     if (keys['ArrowUp'] || keys['KeyW']) p.y -= kSpd * dt;
     if (keys['ArrowDown'] || keys['KeyS']) p.y += kSpd * dt;
+
+    // Bluetooth / USB Gamepad left analog stick & D-pad movement
+    if (gp.moveX !== 0 || gp.moveY !== 0) {
+      p.x += gp.moveX * kSpd * dt;
+      p.y += gp.moveY * kSpd * dt;
+    }
+
     p.x = Math.max(28, Math.min(CANVAS_W - 40, p.x));
     p.y = Math.max(26, Math.min(CANVAS_H - 26, p.y));
 
