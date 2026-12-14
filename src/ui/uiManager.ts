@@ -326,7 +326,7 @@ export class UIManager {
         const c = cv.getContext('2d');
         if (c) {
           c.clearRect(0, 0, 100, 64);
-          drawPlayerShip(c, id, 52, 32, 0, 1, 1.15, false);
+          drawPlayerShip(c, id, 52, 32, 0, 1.2, 1.06, false, 0.25, false, 3);
         }
       }
     });

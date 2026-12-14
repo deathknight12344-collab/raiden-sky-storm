@@ -1,11 +1,12 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
-import { currentStage, showBanner, type GameState } from '../game/gameState';
+import { currentStage, showBanner, type BossState, type GameState } from '../game/gameState';
 import { spriteLoader } from '../renderer/spriteLoader';
 import { audioSys } from '../systems/audioSystem';
 import { addScore, addUltCharge, getAtkMul } from '../systems/grazeFeverSystem';
 import { spawnEnemy } from './enemy';
 import {
   spawnBossBerserkSmoke,
+  spawnEnemyBullet,
   spawnExplosion,
   spawnFloatText,
   spawnShockwave,
@@ -56,6 +57,8 @@ export function spawnBoss(state: GameState): void {
     droneCd: 3.9,
     spiralCd: 2.1,
     spiralAngle: 0,
+    specialCd: 3.2,
+    specialPhase: 0,
     laserState: 'idle',
     laserTimer: 0,
     laserCd: 4.2,
@@ -65,6 +68,8 @@ export function spawnBoss(state: GameState): void {
     dieTimer: 0,
     berserkSmokeCd: 0,
     berserkArcCd: 0,
+    mirages: [],
+    portals: [],
     turrets: [
       {
         id: 0,
@@ -184,6 +189,982 @@ export function applyDamageToBossTurret(
   return false;
 }
 
+/** S1~S20 各自獨立的專屬主攻擊分支（絕不合併共用） */
+function fireBossMainAttack(
+  state: GameState,
+  pools: GamePools,
+  bs: BossState,
+  spdBase: number
+): void {
+  const p = state.player;
+  const extra = state.diff.extraBullets;
+
+  switch (bs.style) {
+    case 'carrier': {
+      // S1 暴風之眼・改：雙層飛行甲板交錯防空扇形齊射
+      const count = (bs.phase === 3 ? 9 : bs.phase === 2 ? 7 : 5) + extra;
+      const spread = 1.45;
+      for (let i = 0; i < count; i++) {
+        const ang = Math.PI - spread * 0.5 + (spread / Math.max(1, count - 1)) * i;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 76,
+          y: bs.y + (i % 2 === 0 ? -34 : 34),
+          vx: Math.cos(ang) * spdBase,
+          vy: Math.sin(ang) * spdBase,
+          r: 6.8,
+          color: bs.phase === 3 ? '#fb923c' : '#38bdf8',
+          shape: 'orb',
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.35 : bs.phase === 2 ? 1.65 : 1.95;
+      break;
+    }
+
+    case 'mech': {
+      // S2 鐵壁巨神：左右重砲機械臂交替穿甲三連齊射
+      bs.altToggle = (bs.altToggle + 1) % 2;
+      const oy = bs.altToggle === 0 ? -63 : 63;
+      for (let k = -2; k <= 2; k++) {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 102,
+          y: bs.y + oy + k * 8,
+          vx: -spdBase * 1.18,
+          vy: k * 28,
+          r: 7,
+          color: '#fb923c',
+          shape: 'diamond',
+          rot: Math.PI,
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 0.92 : 1.28;
+      break;
+    }
+
+    case 'stealth': {
+      // S3 幻影死神：高速隱形突進狙擊針刺彈
+      const ang = Math.atan2(p.y - bs.y, p.x - bs.x);
+      [-0.24, -0.1, 0, 0.1, 0.24].forEach((da) => {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 90,
+          y: bs.y,
+          vx: Math.cos(ang + da) * spdBase * 1.24,
+          vy: Math.sin(ang + da) * spdBase * 1.24,
+          r: 6.2,
+          color: '#e879f9',
+          shape: 'diamond',
+          rot: ang + da,
+        });
+      });
+      bs.fanCd = bs.phase === 3 ? 1.05 : 1.4;
+      break;
+    }
+
+    case 'kraken': {
+      // S4 深淵海怪：6 條機械觸手波浪式蛇行毒泡陣
+      const count = 6 + bs.phase + extra;
+      for (let i = 0; i < count; i++) {
+        const ang = Math.PI - 0.72 + (1.44 / Math.max(1, count - 1)) * i;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 86,
+          y: bs.y - 50 + (100 / Math.max(1, count - 1)) * i,
+          vx: Math.cos(ang) * spdBase * 0.88,
+          vy: Math.sin(ang) * spdBase * 0.88,
+          r: 7.4,
+          color: '#2dd4bf',
+          shape: 'orb',
+          waveAmp: 120,
+          waveFreq: 6.5,
+          age: i * 0.4,
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.4 : 1.8;
+      break;
+    }
+
+    case 'twins': {
+      // S5 炎獄雙子：上下雙體熔爐狙擊熔岩連環爆
+      [-58, 58].forEach((oy) => {
+        const ang = Math.atan2(p.y - (bs.y + oy), p.x - (bs.x - 72));
+        [-0.26, -0.09, 0.09, 0.26].forEach((da) => {
+          spawnEnemyBullet(pools, {
+            x: bs.x - 72,
+            y: bs.y + oy,
+            vx: Math.cos(ang + da) * spdBase * 1.02,
+            vy: Math.sin(ang + da) * spdBase * 1.02,
+            r: 6.8,
+            color: oy < 0 ? '#ef4444' : '#f97316',
+            shape: 'orb',
+          });
+        });
+      });
+      bs.fanCd = bs.phase === 3 ? 1.28 : 1.68;
+      break;
+    }
+
+    case 'train': {
+      // S6 星環守衛：三節軌道車廂輪番齊射星型電磁砲
+      const carY = [-58, 0, 58][bs.carIdx % 3];
+      bs.carIdx++;
+      for (let k = -2; k <= 2; k++) {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 96,
+          y: bs.y + carY + k * 14,
+          vx: -spdBase * 1.1,
+          vy: k * 20,
+          r: 7,
+          color: '#60a5fa',
+          shape: 'star',
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 0.68 : 0.92;
+      break;
+    }
+
+    case 'flagship': {
+      // S7 蒼穹霸主：無畏旗艦側舷追蹤光束齊射
+      [-48, -24, 24, 48].forEach((oy) => {
+        const ang = Math.atan2(p.y - (bs.y + oy), p.x - (bs.x - 50));
+        spawnEnemyBullet(pools, {
+          x: bs.x - 50,
+          y: bs.y + oy,
+          vx: Math.cos(ang) * spdBase * 0.95,
+          vy: Math.sin(ang) * spdBase * 0.95,
+          r: 6.8,
+          color: '#a78bfa',
+          shape: 'diamond',
+          homing: bs.phase === 3 ? 1.35 : 0.85,
+        });
+      });
+      bs.fanCd = bs.phase === 3 ? 1.2 : 1.58;
+      break;
+    }
+
+    case 'omega': {
+      // S8 虛空核心・歐米茄：異星母巢花瓣交替旋轉環
+      bs.altToggle = (bs.altToggle + 1) % 2;
+      const cnt = 12 + bs.phase * 2 + extra;
+      for (let i = 0; i < cnt; i++) {
+        const a = ((Math.PI * 2) / cnt) * i + bs.altToggle * 0.26;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 12,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * 0.88,
+          vy: Math.sin(a) * spdBase * 0.88,
+          r: 6.8,
+          color: bs.altToggle ? '#4ade80' : '#c084fc',
+          shape: bs.altToggle ? 'star' : 'orb',
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.2 : 1.6;
+      break;
+    }
+
+    case 'frost_dragon': {
+      // S9 霜寒利維坦：高空炸裂分裂冰晶吐息
+      [-0.32, 0, 0.32].forEach((da) => {
+        const ang = Math.PI + da;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 94,
+          y: bs.y,
+          vx: Math.cos(ang) * spdBase * 0.92,
+          vy: Math.sin(ang) * spdBase * 0.92,
+          r: 8.6,
+          color: '#7dd3fc',
+          shape: 'diamond',
+          rot: ang,
+          splitTimer: 0.82,
+          splitColor: '#38bdf8',
+          splitCount: bs.phase === 3 ? 6 : 4,
+        });
+      });
+      bs.fanCd = bs.phase === 3 ? 1.25 : 1.68;
+      break;
+    }
+
+    case 'dimension': {
+      // S10 虛空幻影・賽特：超維稜鏡折躍高速菱形陣
+      const ang = Math.atan2(p.y - bs.y, p.x - bs.x);
+      [-0.4, -0.2, 0, 0.2, 0.4].forEach((da) => {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 74,
+          y: bs.y,
+          vx: Math.cos(ang + da) * spdBase * 1.12,
+          vy: Math.sin(ang + da) * spdBase * 1.12,
+          r: 6.8,
+          color: '#f0abfc',
+          shape: 'diamond',
+          rot: ang + da,
+        });
+      });
+      bs.fanCd = bs.phase === 3 ? 1.05 : 1.42;
+      break;
+    }
+
+    case 'solar_god': {
+      // S11 赫利俄斯・核心：旋轉日冕雙層金焰星環
+      const cnt = 10 + bs.phase * 2;
+      for (let i = 0; i < cnt; i++) {
+        const a = ((Math.PI * 2) / cnt) * i + bs.t * 1.1;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 10,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * (i % 2 === 0 ? 1.02 : 0.78),
+          vy: Math.sin(a) * spdBase * (i % 2 === 0 ? 1.02 : 0.78),
+          r: i % 2 === 0 ? 7.5 : 6,
+          color: i % 2 === 0 ? '#fbbf24' : '#f97316',
+          shape: 'star',
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.18 : 1.56;
+      break;
+    }
+
+    case 'god_omega': {
+      // S12 阿爾法・零：神殿六翼黃金幾何八方審判星陣
+      bs.altToggle = (bs.altToggle + 1) % 2;
+      const cnt = 8 + bs.phase * 2;
+      for (let i = 0; i < cnt; i++) {
+        const a = ((Math.PI * 2) / cnt) * i + (bs.altToggle ? Math.PI / cnt : 0);
+        spawnEnemyBullet(pools, {
+          x: bs.x - 20,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * 0.94,
+          vy: Math.sin(a) * spdBase * 0.94,
+          r: 7.2,
+          color: bs.altToggle ? '#fbbf24' : '#ef4444',
+          shape: 'diamond',
+          rot: a,
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.1 : 1.48;
+      break;
+    }
+
+    case 'scrap_titan': {
+      // S13 鋼鐵吞噬者：雙爪甩出缺口廢鐵牆＋磁力分裂炸彈
+      const gapIdx = Math.floor(Math.random() * 5);
+      for (let row = 0; row < 6; row++) {
+        if (row === gapIdx) continue;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 86,
+          y: 62 + row * 84,
+          vx: -spdBase * 1.06,
+          vy: 0,
+          r: 7.5,
+          color: '#f59e0b',
+          shape: 'star',
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.12 : 1.5;
+      break;
+    }
+
+    case 'quantum_core': {
+      // S14 量子主宰・ZERO：正交量子矩陣格網彈幕
+      bs.altToggle = (bs.altToggle + 1) % 2;
+      for (let k = -3; k <= 3; k++) {
+        const oy = k * 54 + (bs.altToggle ? 24 : 0);
+        spawnEnemyBullet(pools, {
+          x: bs.x - 52,
+          y: Math.max(36, Math.min(CANVAS_H - 36, bs.y + oy)),
+          vx: -spdBase * 1.05,
+          vy: 0,
+          r: 6.4,
+          color: '#34d399',
+          shape: 'diamond',
+          rot: Math.PI,
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 0.96 : 1.35;
+      break;
+    }
+
+    case 'hydra_mech': {
+      // S15 劇毒九頭蛇：三顆蛇頭交錯噴吐波浪酸液毒彈
+      [-54, 0, 54].forEach((oy, idx) => {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 108,
+          y: bs.y + oy,
+          vx: -spdBase * 0.96,
+          vy: 0,
+          r: 7.5,
+          color: '#a3e635',
+          shape: 'orb',
+          waveAmp: 135,
+          waveFreq: 7.2,
+          age: idx * 1.15,
+        });
+      });
+      bs.fanCd = bs.phase === 3 ? 0.62 : 0.88;
+      break;
+    }
+
+    case 'blackhole_lord': {
+      // S16 暗星・克羅諾斯：吸積盤雙色星雲與引力奇點黑洞彈
+      const cnt = 8 + bs.phase * 2;
+      for (let i = 0; i < cnt; i++) {
+        const a = ((Math.PI * 2) / cnt) * i + bs.t * 1.3;
+        const isGrav = i % 3 === 0;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 16,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * (isGrav ? 0.72 : 0.95),
+          vy: Math.sin(a) * spdBase * (isGrav ? 0.72 : 0.95),
+          r: isGrav ? 9 : 6.6,
+          color: isGrav ? '#c084fc' : '#fb923c',
+          shape: isGrav ? 'gravity' : 'star',
+          gravityPull: isGrav ? 80 : 0,
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.22 : 1.62;
+      break;
+    }
+
+    case 'valkyrie_boss': {
+      // S17 緋紅女武神：雙持紅蓮光劍扇形月牙劍氣斬擊波！
+      const ang = Math.atan2(p.y - bs.y, p.x - bs.x);
+      const angles = bs.phase === 3 ? [-0.42, -0.21, 0, 0.21, 0.42] : [-0.28, 0, 0.28];
+      angles.forEach((da) => {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 84,
+          y: bs.y,
+          vx: Math.cos(ang + da) * spdBase * 1.22,
+          vy: Math.sin(ang + da) * spdBase * 1.22,
+          r: 10.5,
+          color: '#fb7185',
+          shape: 'slash',
+          rot: ang + da,
+        });
+      });
+      bs.fanCd = bs.phase === 3 ? 1.0 : 1.36;
+      break;
+    }
+
+    case 'clock_titan': {
+      // S18 永恆鐘擺・泰坦：順逆時針交替三臂黃金指針螺旋
+      bs.spiralAngle += bs.phase === 3 ? 0.34 : 0.26;
+      const dir = Math.floor(bs.t / 4) % 2 === 0 ? 1 : -1;
+      for (let arm = 0; arm < 3; arm++) {
+        const a = bs.spiralAngle * dir + ((Math.PI * 2) / 3) * arm;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 10,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * 0.94,
+          vy: Math.sin(a) * spdBase * 0.94,
+          r: 7,
+          color: '#fcd34d',
+          shape: 'diamond',
+          rot: a,
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 0.23 : 0.33;
+      break;
+    }
+
+    case 'void_twins': {
+      // S19 混沌與秩序：黑白反轉彈幕（上黑高速直衝＋下白中途反轉極性與軌跡！）
+      bs.altToggle = (bs.altToggle + 1) % 2;
+      const cnt = 10 + bs.phase * 2;
+      for (let i = 0; i < cnt; i++) {
+        const a = Math.PI - 0.95 + (1.9 / Math.max(1, cnt - 1)) * i;
+        const isOrder = (i + bs.altToggle) % 2 === 0;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 24,
+          y: bs.y + (isOrder ? 54 : -54),
+          vx: Math.cos(a) * spdBase * (isOrder ? 0.82 : 1.08),
+          vy: Math.sin(a) * spdBase * (isOrder ? 0.82 : 1.08),
+          r: 7.2,
+          color: isOrder ? '#f8fafc' : '#334155',
+          shape: 'orb',
+          reverseTimer: isOrder ? 0.68 : 0,
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.12 : 1.48;
+      break;
+    }
+
+    case 'genesis_emperor': {
+      // S20 創世機皇・歐米茄改：創世三色全譜交響星環
+      bs.altToggle = (bs.altToggle + 1) % 3;
+      const palette = ['#fde047', '#38bdf8', '#e879f9'];
+      const cnt = 14 + bs.phase * 2;
+      for (let i = 0; i < cnt; i++) {
+        const a = ((Math.PI * 2) / cnt) * i + bs.t * 0.9 + bs.altToggle * 0.2;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 20,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * 0.92,
+          vy: Math.sin(a) * spdBase * 0.92,
+          r: 7.2,
+          color: palette[(i + bs.altToggle) % 3],
+          shape: bs.altToggle === 0 ? 'star' : bs.altToggle === 1 ? 'diamond' : 'slash',
+          rot: a,
+        });
+      }
+      bs.fanCd = bs.phase === 3 ? 1.05 : 1.38;
+      break;
+    }
+  }
+}
+
+/** S1~S20 各自專屬的二階段／狂暴招牌必殺技（Phase >= 2 啟動，狂暴時更猛烈！） */
+function fireBossSignatureSpecial(
+  state: GameState,
+  pools: GamePools,
+  bs: BossState,
+  spdBase: number
+): void {
+  const p = state.player;
+  const berserkMul = bs.berserk ? 1.25 : 1.0;
+
+  const spawnDualPortals = (color: string): void => {
+    const leftY = Math.max(70, Math.min(CANVAS_H - 70, p.y));
+    const rightY = CANVAS_H - leftY;
+    bs.portals.push(
+      { x: 56, y: leftY, life: 1.5, maxLife: 1.5, color },
+      { x: bs.x - 54, y: rightY, life: 1.5, maxLife: 1.5, color }
+    );
+    // 左側次元門向右突擊 + 右側次元門向左夾擊！
+    for (let k = -2; k <= 2; k++) {
+      const aL = k * 0.24;
+      spawnEnemyBullet(pools, {
+        x: 68,
+        y: leftY,
+        vx: Math.cos(aL) * spdBase * 0.92,
+        vy: Math.sin(aL) * spdBase * 0.92,
+        r: 6.8,
+        color,
+        shape: 'star',
+      });
+      const aR = Math.PI + k * 0.24;
+      spawnEnemyBullet(pools, {
+        x: bs.x - 62,
+        y: rightY,
+        vx: Math.cos(aR) * spdBase * 1.02,
+        vy: Math.sin(aR) * spdBase * 1.02,
+        r: 6.8,
+        color,
+        shape: 'star',
+      });
+    }
+    audioSys.laserWarn();
+  };
+
+  const spawnCrossJudgmentGrid = (): void => {
+    // 橫向審判光柱 + 縱向審判光柱形成「十字審判光柱網」！
+    const hRows = bs.berserk ? [p.y, Math.max(80, Math.min(CANVAS_H - 80, CANVAS_H - p.y))] : [p.y];
+    hRows.forEach((hy) => {
+      pools.hazards.spawn((h) => {
+        h.x = 0;
+        h.y = hy;
+        h.vx = 0;
+        h.vy = 0;
+        h.w = CANVAS_W;
+        h.h = 38;
+        h.type = 'cross_laser';
+        h.timer = 0.88;
+        h.phase = 'warn';
+        h.hp = 999;
+        h.maxHp = 999;
+        h.hitFlash = 0;
+        h.t = 0;
+      });
+    });
+    const vCols = bs.berserk ? [p.x, Math.max(120, Math.min(CANVAS_W - 280, p.x + 190))] : [p.x];
+    vCols.forEach((vx) => {
+      pools.hazards.spawn((h) => {
+        h.x = vx;
+        h.y = 0;
+        h.vx = 0;
+        h.vy = 0;
+        h.w = 40;
+        h.h = CANVAS_H;
+        h.type = 'v_pillar';
+        h.timer = 0.92;
+        h.phase = 'warn';
+        h.hp = 999;
+        h.maxHp = 999;
+        h.hitFlash = 0;
+        h.t = 0;
+      });
+    });
+    audioSys.laserWarn();
+  };
+
+  switch (bs.style) {
+    case 'carrier': {
+      // S1 暴風雙翼掃射
+      for (const oy of [-66, 66]) {
+        for (let k = -2; k <= 2; k++) {
+          const a = Math.PI + k * 0.18;
+          spawnEnemyBullet(pools, {
+            x: bs.x - 68,
+            y: bs.y + oy,
+            vx: Math.cos(a) * spdBase * 1.12,
+            vy: Math.sin(a) * spdBase * 1.12,
+            r: 6.5,
+            color: '#7dd3fc',
+            shape: 'diamond',
+          });
+        }
+      }
+      bs.specialCd = bs.berserk ? 3.2 : 4.4;
+      break;
+    }
+
+    case 'mech': {
+      // S2 鐵壁壓制交叉砲陣
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI - 0.65 + (1.3 / 7) * i;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 95,
+          y: bs.y + (i % 2 === 0 ? -55 : 55),
+          vx: Math.cos(a) * spdBase * 1.15,
+          vy: Math.sin(a) * spdBase * 1.15,
+          r: 7.4,
+          color: '#fbbf24',
+          shape: 'diamond',
+        });
+      }
+      bs.specialCd = bs.berserk ? 3.1 : 4.3;
+      break;
+    }
+
+    case 'stealth': {
+      // S3 【幻影分身殘像突襲】：召喚 2 個發光幻影分身於上下翼側同時交叉突襲齊射！
+      const m1 = { x: bs.x - 110, y: Math.max(80, bs.y - 145), alpha: 1.0, color: '#e879f9' };
+      const m2 = { x: bs.x - 110, y: Math.min(CANVAS_H - 80, bs.y + 145), alpha: 1.0, color: '#22d3ee' };
+      bs.mirages = [m1, m2];
+      [m1, m2].forEach((m) => {
+        const ang = Math.atan2(p.y - m.y, p.x - m.x);
+        [-0.22, 0, 0.22].forEach((da) => {
+          spawnEnemyBullet(pools, {
+            x: m.x - 40,
+            y: m.y,
+            vx: Math.cos(ang + da) * spdBase * 1.25 * berserkMul,
+            vy: Math.sin(ang + da) * spdBase * 1.25 * berserkMul,
+            r: 6.8,
+            color: m.color,
+            shape: 'diamond',
+            rot: ang + da,
+          });
+        });
+      });
+      audioSys.zap();
+      bs.specialCd = bs.berserk ? 2.8 : 4.0;
+      break;
+    }
+
+    case 'kraken': {
+      // S4 深淵觸手絞殺：反相雙正弦交錯封鎖網
+      for (let i = 0; i < 6; i++) {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 95,
+          y: 70 + i * 78,
+          vx: -spdBase * 0.9,
+          vy: 0,
+          r: 7.5,
+          color: i % 2 === 0 ? '#2dd4bf' : '#fb7185',
+          shape: 'orb',
+          waveAmp: i % 2 === 0 ? 150 : -150,
+          waveFreq: 6,
+        });
+      }
+      bs.specialCd = bs.berserk ? 3.2 : 4.4;
+      break;
+    }
+
+    case 'twins': {
+      // S5 炎獄交叉熔流
+      [-58, 58].forEach((oy, idx) => {
+        for (let i = 0; i < 5; i++) {
+          const a = Math.PI + (idx === 0 ? 0.15 : -0.15) + (i - 2) * 0.16;
+          spawnEnemyBullet(pools, {
+            x: bs.x - 68,
+            y: bs.y + oy,
+            vx: Math.cos(a) * spdBase * 1.05,
+            vy: Math.sin(a) * spdBase * 1.05,
+            r: 7.5,
+            color: '#fde047',
+            shape: 'star',
+          });
+        }
+      });
+      bs.specialCd = bs.berserk ? 3.0 : 4.2;
+      break;
+    }
+
+    case 'train': {
+      // S6 星環全列三車廂同步齊射
+      [-58, 0, 58].forEach((oy) => {
+        [-0.25, 0, 0.25].forEach((da) => {
+          spawnEnemyBullet(pools, {
+            x: bs.x - 100,
+            y: bs.y + oy,
+            vx: Math.cos(Math.PI + da) * spdBase * 1.15,
+            vy: Math.sin(Math.PI + da) * spdBase * 1.15,
+            r: 7,
+            color: '#93c5fd',
+            shape: 'diamond',
+          });
+        });
+      });
+      bs.specialCd = bs.berserk ? 2.9 : 4.1;
+      break;
+    }
+
+    case 'flagship': {
+      // S7 【艦隊齊射追蹤光束】：高密度追蹤光束齊射＋艦隊橫向雷射警戒！
+      const count = bs.berserk ? 8 : 5;
+      for (let i = 0; i < count; i++) {
+        const a = Math.PI - 0.85 + (1.7 / Math.max(1, count - 1)) * i;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 66,
+          y: bs.y + (i - (count - 1) / 2) * 18,
+          vx: Math.cos(a) * spdBase * 0.98,
+          vy: Math.sin(a) * spdBase * 0.98,
+          r: 7.2,
+          color: '#38bdf8',
+          shape: 'diamond',
+          homing: bs.berserk ? 1.75 : 1.25,
+        });
+      }
+      audioSys.laser();
+      bs.specialCd = bs.berserk ? 3.0 : 4.2;
+      break;
+    }
+
+    case 'omega': {
+      // S8 母巢過載分裂孢子爆
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI - 0.45 + i * 0.3;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 30,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * 0.85,
+          vy: Math.sin(a) * spdBase * 0.85,
+          r: 8.5,
+          color: '#bef264',
+          shape: 'orb',
+          splitTimer: 0.78,
+          splitColor: '#4ade80',
+          splitCount: 6,
+        });
+      }
+      bs.specialCd = bs.berserk ? 3.2 : 4.4;
+      break;
+    }
+
+    case 'frost_dragon': {
+      // S9 極寒絕對零度分裂冰幕
+      for (let i = -2; i <= 2; i++) {
+        const a = Math.PI + i * 0.22;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 95,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * 0.9,
+          vy: Math.sin(a) * spdBase * 0.9,
+          r: 9,
+          color: '#bae6fd',
+          shape: 'diamond',
+          splitTimer: 0.65,
+          splitColor: '#7dd3fc',
+          splitCount: 5,
+        });
+      }
+      bs.specialCd = bs.berserk ? 3.1 : 4.3;
+      break;
+    }
+
+    case 'dimension': {
+      // S10 【次元傳送門雙向夾擊】：左右同時開啟次元傳送門，雙向夾擊玩家！
+      spawnDualPortals('#e879f9');
+      bs.specialCd = bs.berserk ? 3.1 : 4.3;
+      break;
+    }
+
+    case 'solar_god': {
+      // S11 日冕超新星雙層爆發
+      const cnt = bs.berserk ? 18 : 12;
+      for (let i = 0; i < cnt; i++) {
+        const a = ((Math.PI * 2) / cnt) * i;
+        spawnEnemyBullet(pools, {
+          x: bs.x,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * 1.1,
+          vy: Math.sin(a) * spdBase * 1.1,
+          r: 7.4,
+          color: '#fef08a',
+          shape: 'star',
+        });
+      }
+      spawnShockwave(pools, bs.x, bs.y, 190, '#fbbf24');
+      bs.specialCd = bs.berserk ? 3.0 : 4.2;
+      break;
+    }
+
+    case 'god_omega': {
+      // S12 【十字審判光柱網】：橫縱交錯黃金審判光柱！
+      spawnCrossJudgmentGrid();
+      bs.specialCd = bs.berserk ? 3.6 : 4.8;
+      break;
+    }
+
+    case 'scrap_titan': {
+      // S13 【磁力廢鐵風暴】：渦旋甩出空中炸裂廢鐵塊＋磁力齒輪飛刃！
+      for (let i = 0; i < (bs.berserk ? 5 : 3); i++) {
+        const a = Math.PI - 0.55 + (1.1 / Math.max(1, (bs.berserk ? 5 : 3) - 1)) * i;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 105,
+          y: bs.y + (Math.random() - 0.5) * 90,
+          vx: Math.cos(a) * spdBase * 0.9,
+          vy: Math.sin(a) * spdBase * 0.9,
+          r: 9,
+          color: '#f59e0b',
+          shape: 'star',
+          splitTimer: 0.72,
+          splitColor: '#fbbf24',
+          splitCount: 5,
+        });
+      }
+      pools.hazards.spawn((h) => {
+        h.x = bs.x - 110;
+        h.y = Math.max(60, Math.min(CANVAS_H - 60, p.y));
+        h.vx = -310;
+        h.vy = (Math.random() - 0.5) * 90;
+        h.w = 30;
+        h.h = 30;
+        h.type = 'gear';
+        h.timer = 4;
+        h.phase = 'active';
+        h.hp = 999;
+        h.maxHp = 999;
+        h.hitFlash = 0;
+        h.t = 0;
+      });
+      audioSys.explosion(false);
+      bs.specialCd = bs.berserk ? 3.1 : 4.2;
+      break;
+    }
+
+    case 'quantum_core': {
+      // S14 量子編譯雷射矩陣：水平雷射掃描＋交錯菱形資料封包
+      pools.hazards.spawn((h) => {
+        h.x = 0;
+        h.y = p.y;
+        h.vx = 0;
+        h.vy = 0;
+        h.w = CANVAS_W;
+        h.h = 36;
+        h.type = 'cross_laser';
+        h.timer = 0.85;
+        h.phase = 'warn';
+        h.hp = 999;
+        h.maxHp = 999;
+        h.hitFlash = 0;
+        h.t = 0;
+      });
+      for (let i = 0; i < 6; i++) {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 45,
+          y: 60 + i * 84,
+          vx: -spdBase * 1.12,
+          vy: 0,
+          r: 6.5,
+          color: '#34d399',
+          shape: 'diamond',
+          rot: Math.PI,
+        });
+      }
+      audioSys.laserWarn();
+      bs.specialCd = bs.berserk ? 3.3 : 4.5;
+      break;
+    }
+
+    case 'hydra_mech': {
+      // S15 九頭毒霧連環爆
+      [-54, 0, 54].forEach((oy) => {
+        spawnEnemyBullet(pools, {
+          x: bs.x - 110,
+          y: bs.y + oy,
+          vx: -spdBase * 0.82,
+          vy: (p.y - (bs.y + oy)) * 0.35,
+          r: 9,
+          color: '#bef264',
+          shape: 'orb',
+          splitTimer: 0.72,
+          splitColor: '#a3e635',
+          splitCount: 6,
+        });
+      });
+      bs.specialCd = bs.berserk ? 3.1 : 4.3;
+      break;
+    }
+
+    case 'blackhole_lord': {
+      // S16 奇點引力崩塌：3 枚強引力黑洞球呈三角形包夾！
+      [-0.38, 0, 0.38].forEach((da) => {
+        const ang = Math.atan2(p.y - bs.y, p.x - bs.x) + da;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 36,
+          y: bs.y,
+          vx: Math.cos(ang) * spdBase * 0.7,
+          vy: Math.sin(ang) * spdBase * 0.7,
+          r: 10.5,
+          color: '#c084fc',
+          shape: 'gravity',
+          gravityPull: bs.berserk ? 125 : 95,
+        });
+      });
+      bs.specialCd = bs.berserk ? 3.2 : 4.4;
+      break;
+    }
+
+    case 'valkyrie_boss': {
+      // S17 【緋紅劍氣斬擊波】：雙劍連斬交叉高速巨型月牙劍氣波！
+      const ang = Math.atan2(p.y - bs.y, p.x - bs.x);
+      const count = bs.berserk ? 7 : 5;
+      for (let i = 0; i < count; i++) {
+        const da = -0.54 + (1.08 / Math.max(1, count - 1)) * i;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 86,
+          y: bs.y + (i % 2 === 0 ? -36 : 36),
+          vx: Math.cos(ang + da) * spdBase * 1.32,
+          vy: Math.sin(ang + da) * spdBase * 1.32,
+          r: 12,
+          color: i % 2 === 0 ? '#fb7185' : '#fde047',
+          shape: 'slash',
+          rot: ang + da,
+        });
+      }
+      audioSys.wave();
+      bs.specialCd = bs.berserk ? 2.7 : 3.9;
+      break;
+    }
+
+    case 'clock_titan': {
+      // S18 時停齒輪逆流：釋放雙巨齒輪＋全周金色時間針
+      [-80, 80].forEach((oy) => {
+        pools.hazards.spawn((h) => {
+          h.x = bs.x - 60;
+          h.y = Math.max(55, Math.min(CANVAS_H - 55, bs.y + oy));
+          h.vx = -290;
+          h.vy = 0;
+          h.w = 30;
+          h.h = 30;
+          h.type = 'gear';
+          h.timer = 4;
+          h.phase = 'active';
+          h.hp = 999;
+          h.maxHp = 999;
+          h.hitFlash = 0;
+          h.t = 0;
+        });
+      });
+      for (let i = 0; i < 12; i++) {
+        const a = ((Math.PI * 2) / 12) * i;
+        spawnEnemyBullet(pools, {
+          x: bs.x,
+          y: bs.y,
+          vx: Math.cos(a) * spdBase * 0.96,
+          vy: Math.sin(a) * spdBase * 0.96,
+          r: 6.6,
+          color: '#fde047',
+          shape: 'diamond',
+          rot: a,
+        });
+      }
+      bs.specialCd = bs.berserk ? 3.2 : 4.4;
+      break;
+    }
+
+    case 'void_twins': {
+      // S19 【黑白反轉彈幕】：16 枚陰陽雙極反轉交織陣（白彈折返反轉為黑、黑彈反轉為白！）
+      const cnt = bs.berserk ? 16 : 12;
+      for (let i = 0; i < cnt; i++) {
+        const a = Math.PI - 1.1 + (2.2 / Math.max(1, cnt - 1)) * i;
+        const isWhite = i % 2 === 0;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 24,
+          y: bs.y + (isWhite ? 54 : -54),
+          vx: Math.cos(a) * spdBase * (isWhite ? 0.86 : 1.04),
+          vy: Math.sin(a) * spdBase * (isWhite ? 0.86 : 1.04),
+          r: 7.4,
+          color: isWhite ? '#f8fafc' : '#334155',
+          shape: 'orb',
+          reverseTimer: 0.62,
+        });
+      }
+      audioSys.emp();
+      bs.specialCd = bs.berserk ? 2.9 : 4.0;
+      break;
+    }
+
+    case 'genesis_emperor': {
+      // S20 【創世全武器輪番轟炸】：依序循環 5 大終極招牌大招！
+      const mode = bs.specialPhase % 5;
+      bs.specialPhase++;
+      if (mode === 0) {
+        // 1. 創世十字審判光柱網
+        spawnCrossJudgmentGrid();
+      } else if (mode === 1) {
+        // 2. 創世次元雙向夾擊門
+        spawnDualPortals('#fde047');
+      } else if (mode === 2) {
+        // 3. 創世緋紅七連劍氣斬擊波
+        const ang = Math.atan2(p.y - bs.y, p.x - bs.x);
+        for (let i = -3; i <= 3; i++) {
+          spawnEnemyBullet(pools, {
+            x: bs.x - 90,
+            y: bs.y,
+            vx: Math.cos(ang + i * 0.17) * spdBase * 1.28,
+            vy: Math.sin(ang + i * 0.17) * spdBase * 1.28,
+            r: 12,
+            color: i % 2 === 0 ? '#fde047' : '#e879f9',
+            shape: 'slash',
+            rot: ang + i * 0.17,
+          });
+        }
+        audioSys.wave();
+      } else if (mode === 3) {
+        // 4. 創世奇點重力追蹤彈
+        for (let i = -2; i <= 2; i++) {
+          const ang = Math.PI + i * 0.28;
+          spawnEnemyBullet(pools, {
+            x: bs.x - 40,
+            y: bs.y,
+            vx: Math.cos(ang) * spdBase * 0.85,
+            vy: Math.sin(ang) * spdBase * 0.85,
+            r: 9.5,
+            color: '#c084fc',
+            shape: 'gravity',
+            gravityPull: 110,
+            homing: 0.9,
+          });
+        }
+      } else {
+        // 5. 創世黑白反轉神罰環
+        for (let i = 0; i < 16; i++) {
+          const a = ((Math.PI * 2) / 16) * i;
+          spawnEnemyBullet(pools, {
+            x: bs.x - 20,
+            y: bs.y,
+            vx: Math.cos(a) * spdBase * 0.95,
+            vy: Math.sin(a) * spdBase * 0.95,
+            r: 7.4,
+            color: i % 2 === 0 ? '#f8fafc' : '#334155',
+            shape: 'orb',
+            reverseTimer: 0.65,
+          });
+        }
+        audioSys.emp();
+      }
+      bs.specialCd = bs.berserk ? 2.6 : 3.6;
+      break;
+    }
+  }
+}
+
 export function updateBoss(
   state: GameState,
   pools: GamePools,
@@ -197,6 +1178,16 @@ export function updateBoss(
 
   if (bs.hitFlash > 0) bs.hitFlash -= dt;
   if (bs.stunTimer > 0) bs.stunTimer -= dt;
+
+  // 衰減分身投影與次元傳送門壽命
+  for (let i = bs.mirages.length - 1; i >= 0; i--) {
+    bs.mirages[i].alpha -= dt * 0.72;
+    if (bs.mirages[i].alpha <= 0) bs.mirages.splice(i, 1);
+  }
+  for (let i = bs.portals.length - 1; i >= 0; i--) {
+    bs.portals[i].life -= dt;
+    if (bs.portals[i].life <= 0) bs.portals.splice(i, 1);
+  }
 
   // 更新副砲受擊閃爍與已破壞副砲持續冒黑煙火星
   for (const turret of bs.turrets) {
@@ -250,6 +1241,7 @@ export function updateBoss(
     } else if (bs.barsLeft === 1) {
       bs.berserk = true;
       bs.phase = 3;
+      bs.specialCd = 0.9;
       state.shake = 24;
       state.chromaticColor = '#ef4444';
       spawnShockwave(pools, bs.x, bs.y, 380, '#ef4444');
@@ -301,6 +1293,8 @@ export function updateBoss(
   if (bs.hp <= 0 && bs.barsLeft <= 1 && !bs.dying) {
     bs.dying = true;
     bs.dieTimer = 2.6;
+    bs.mirages = [];
+    bs.portals = [];
     pools.eBullets.clear();
     pools.hazards.clear();
     addScore(state, 5000 + state.stageIdx * 1000);
@@ -338,11 +1332,15 @@ export function updateBoss(
   }
 
   const moveSpd =
-    (bs.style === 'stealth' ? 2.2 : bs.style === 'train' ? 0.85 : 1.15) +
+    (bs.style === 'stealth' || bs.style === 'valkyrie_boss'
+      ? 2.2
+      : bs.style === 'train'
+        ? 0.85
+        : 1.15) +
     (bs.phase - 1) * 0.35;
   if (bs.laserState !== 'fire') {
     bs.y = CANVAS_H / 2 + Math.sin(bs.t * moveSpd) * (bs.style === 'train' ? 100 : 142);
-    if (bs.style === 'stealth' || bs.style === 'omega') {
+    if (bs.style === 'stealth' || bs.style === 'omega' || bs.style === 'valkyrie_boss') {
       bs.x = bs.targetX + Math.cos(bs.t * 1.7) * 52;
     }
   }
@@ -356,297 +1354,17 @@ export function updateBoss(
     p.y = Math.max(26, Math.min(CANVAS_H - 26, p.y + Math.sin(gAng) * 52 * dt));
   }
 
-  // === 1. 專屬主攻擊 (全 20 關魔王各有招牌招式) ===
+  // === 1. S1~S20 各自獨立專屬主攻擊 ===
   bs.fanCd -= dt * state.diff.fireRateMul;
   if (bs.fanCd <= 0 && bs.laserState === 'idle') {
-    if (bs.style === 'frost_dragon') {
-      [-0.28, 0, 0.28].forEach((da) => {
-        const ang = Math.PI + da;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 80;
-          b.y = bs.y;
-          b.vx = Math.cos(ang) * spdBase * 0.92;
-          b.vy = Math.sin(ang) * spdBase * 0.92;
-          b.r = 8.5;
-          b.color = '#7dd3fc';
-          b.shape = 'diamond';
-          b.rot = ang;
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0.85;
-        });
-      });
-      bs.fanCd = bs.phase === 3 ? 1.35 : 1.75;
-    } else if (bs.style === 'dimension' || bs.style === 'valkyrie_boss') {
-      const ang = Math.atan2(p.y - bs.y, p.x - bs.x);
-      [-0.36, -0.18, 0, 0.18, 0.36].forEach((da) => {
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 70;
-          b.y = bs.y;
-          b.vx = Math.cos(ang + da) * spdBase * 1.15;
-          b.vy = Math.sin(ang + da) * spdBase * 1.15;
-          b.r = 6.8;
-          b.color = bs.color;
-          b.shape = 'diamond';
-          b.rot = ang + da;
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
-        });
-      });
-      bs.fanCd = bs.phase === 3 ? 1.05 : 1.45;
-    } else if (bs.style === 'solar_god' || bs.style === 'blackhole_lord') {
-      const cnt = 10 + bs.phase * 2;
-      for (let i = 0; i < cnt; i++) {
-        const a = ((Math.PI * 2) / cnt) * i + bs.t;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 20;
-          b.y = bs.y;
-          b.vx = Math.cos(a) * spdBase * 0.9;
-          b.vy = Math.sin(a) * spdBase * 0.9;
-          b.r = 7;
-          b.color = bs.color;
-          b.shape = 'star';
-          b.rot = 0;
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
-        });
-      }
-      bs.fanCd = bs.phase === 3 ? 1.2 : 1.6;
-    } else if (bs.style === 'quantum_core' || bs.style === 'scrap_titan') {
-      const gapIdx = Math.floor(Math.random() * 5);
-      for (let row = 0; row < 6; row++) {
-        if (row === gapIdx) continue;
-        const ry = 60 + row * 84;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 60;
-          b.y = ry;
-          b.vx = -spdBase * 1.05;
-          b.vy = 0;
-          b.r = 7;
-          b.color = bs.color;
-          b.shape = 'orb';
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
-        });
-      }
-      bs.fanCd = bs.phase === 3 ? 1.15 : 1.55;
-    } else if (bs.style === 'hydra_mech') {
-      [-46, 0, 46].forEach((oy, idx) => {
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 90;
-          b.y = bs.y + oy;
-          b.vx = -spdBase * 0.95;
-          b.vy = 0;
-          b.baseVy = 0;
-          b.r = 7.5;
-          b.color = '#a3e635';
-          b.shape = 'orb';
-          b.grazed = false;
-          b.waveAmp = 130;
-          b.waveFreq = 7;
-          b.age = idx * 1.1;
-          b.splitTimer = 0;
-        });
-      });
-      bs.fanCd = bs.phase === 3 ? 0.65 : 0.9;
-    } else if (bs.style === 'clock_titan') {
-      bs.spiralAngle += 0.28;
-      for (let arm = 0; arm < 3; arm++) {
-        const a = bs.spiralAngle + ((Math.PI * 2) / 3) * arm;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 10;
-          b.y = bs.y;
-          b.vx = Math.cos(a) * spdBase * 0.92;
-          b.vy = Math.sin(a) * spdBase * 0.92;
-          b.r = 7;
-          b.color = '#fcd34d';
-          b.shape = 'diamond';
-          b.rot = a;
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
-        });
-      }
-      bs.fanCd = bs.phase === 3 ? 0.24 : 0.34;
-    } else if (
-      bs.style === 'void_twins' ||
-      bs.style === 'god_omega' ||
-      bs.style === 'genesis_emperor'
-    ) {
-      bs.altToggle = (bs.altToggle + 1) % 2;
-      const cnt = 14 + bs.phase * 2;
-      for (let i = 0; i < cnt; i++) {
-        const a = ((Math.PI * 2) / cnt) * i + bs.altToggle * 0.22;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 20;
-          b.y = bs.y;
-          b.vx = Math.cos(a) * spdBase * 0.88;
-          b.vy = Math.sin(a) * spdBase * 0.88;
-          b.baseVy = b.vy;
-          b.r = 7;
-          b.color = bs.altToggle ? '#fde047' : '#e879f9';
-          b.shape = bs.altToggle ? 'star' : 'orb';
-          b.rot = 0;
-          b.grazed = false;
-          b.waveAmp = bs.altToggle ? 65 : 0;
-          b.waveFreq = 5;
-          b.age = 0;
-          b.splitTimer = 0;
-        });
-      }
-      bs.fanCd = bs.phase === 3 ? 1.15 : 1.5;
-    } else if (bs.style === 'mech') {
-      [-63, 63].forEach((oy) => {
-        for (let k = -1; k <= 1; k++) {
-          pools.eBullets.spawn((b) => {
-            b.x = bs.x - 95;
-            b.y = bs.y + oy + k * 10;
-            b.vx = -spdBase * 1.18;
-            b.vy = k * 22;
-            b.r = 7;
-            b.color = '#ff6d00';
-            b.shape = 'diamond';
-            b.rot = Math.PI;
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
-          });
-        }
-      });
-      bs.fanCd = bs.phase === 3 ? 1.2 : 1.65;
-    } else if (bs.style === 'kraken') {
-      const count = 6 + bs.phase + state.diff.extraBullets;
-      for (let i = 0; i < count; i++) {
-        const ang = Math.PI - 0.7 + (1.4 / (count - 1)) * i;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 75;
-          b.y = bs.y;
-          b.vx = Math.cos(ang) * spdBase * 0.88;
-          b.vy = Math.sin(ang) * spdBase * 0.88;
-          b.baseVy = b.vy;
-          b.r = 7.5;
-          b.color = '#2dd4bf';
-          b.shape = 'orb';
-          b.grazed = false;
-          b.waveAmp = 115;
-          b.waveFreq = 6.5;
-          b.age = i * 0.35;
-          b.splitTimer = 0;
-        });
-      }
-      bs.fanCd = bs.phase === 3 ? 1.45 : 1.85;
-    } else if (bs.style === 'twins') {
-      [-58, 58].forEach((oy) => {
-        const ang = Math.atan2(p.y - (bs.y + oy), p.x - (bs.x - 65));
-        [-0.24, -0.08, 0.08, 0.24].forEach((da) => {
-          pools.eBullets.spawn((b) => {
-            b.x = bs.x - 65;
-            b.y = bs.y + oy;
-            b.vx = Math.cos(ang + da) * spdBase;
-            b.vy = Math.sin(ang + da) * spdBase;
-            b.r = 6.5;
-            b.color = '#ff5722';
-            b.shape = 'orb';
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
-          });
-        });
-      });
-      bs.fanCd = bs.phase === 3 ? 1.35 : 1.75;
-    } else if (bs.style === 'train') {
-      const carY = [-58, 0, 58][bs.carIdx % 3];
-      bs.carIdx++;
-      for (let k = -2; k <= 2; k++) {
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 92;
-          b.y = bs.y + carY + k * 14;
-          b.vx = -spdBase * 1.08;
-          b.vy = k * 18;
-          b.r = 7;
-          b.color = '#60a5fa';
-          b.shape = 'star';
-          b.rot = 0;
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
-        });
-      }
-      bs.fanCd = bs.phase === 3 ? 0.72 : 0.95;
-    } else if (bs.style === 'omega') {
-      bs.altToggle = (bs.altToggle + 1) % 2;
-      const cnt = 12 + bs.phase * 2 + state.diff.extraBullets;
-      for (let i = 0; i < cnt; i++) {
-        const a = ((Math.PI * 2) / cnt) * i + bs.altToggle * 0.25;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 15;
-          b.y = bs.y;
-          b.vx = Math.cos(a) * spdBase * 0.86;
-          b.vy = Math.sin(a) * spdBase * 0.86;
-          b.r = 6.8;
-          b.color = bs.altToggle ? '#4ade80' : '#e040fb';
-          b.shape = bs.altToggle ? 'star' : 'orb';
-          b.rot = 0;
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
-        });
-      }
-      bs.fanCd = bs.phase === 3 ? 1.25 : 1.65;
-    } else {
-      const count = (bs.phase === 3 ? 11 : bs.phase === 2 ? 9 : 7) + state.diff.extraBullets;
-      for (let i = 0; i < count; i++) {
-        const ang = Math.PI - 0.84 + (1.68 / (count - 1)) * i;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 65;
-          b.y = bs.y;
-          b.vx = Math.cos(ang) * spdBase;
-          b.vy = Math.sin(ang) * spdBase;
-          b.r = 7;
-          b.color = bs.phase === 3 ? '#ff6d00' : '#ff2e63';
-          b.shape = 'orb';
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
-        });
-      }
-      bs.fanCd = Math.max(
-        1.25,
-        (bs.phase === 3 ? 1.45 : bs.phase === 2 ? 1.75 : 2.05) - state.stageIdx * 0.03
-      );
+    fireBossMainAttack(state, pools, bs, spdBase);
+  }
+
+  // === 1.5. S1~S20 專屬二階段／狂暴招牌必殺技 ===
+  if (bs.phase >= 2 && bs.laserState === 'idle') {
+    bs.specialCd -= dt * state.diff.fireRateMul;
+    if (bs.specialCd <= 0) {
+      fireBossSignatureSpecial(state, pools, bs, spdBase);
     }
   }
 
@@ -659,21 +1377,14 @@ export function updateBoss(
       const ty = bs.y + turret.oy;
       const ang = Math.atan2(p.y - ty, p.x - (bs.x - 45));
       const spd = (275 + state.stageIdx * 5) * state.diff.bulletSpeedMul;
-      pools.eBullets.spawn((b) => {
-        b.x = tx;
-        b.y = ty;
-        b.vx = Math.cos(ang) * spd;
-        b.vy = Math.sin(ang) * spd;
-        b.r = 7.5;
-        b.color = '#e040fb';
-        b.shape = 'star';
-        b.rot = 0;
-        b.grazed = false;
-        b.waveAmp = 0;
-        b.waveFreq = 0;
-        b.baseVy = 0;
-        b.age = 0;
-        b.splitTimer = 0;
+      spawnEnemyBullet(pools, {
+        x: tx,
+        y: ty,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: 7.5,
+        color: '#e040fb',
+        shape: 'star',
       });
     }
     if (bs.phase >= 2 || bs.style === 'stealth') {
@@ -683,21 +1394,15 @@ export function updateBoss(
       diamondOffsets.forEach((oy) => {
         const ang = Math.atan2(p.y - (bs.y + oy), p.x - (bs.x - 55));
         const spd = (315 + state.stageIdx * 5) * state.diff.bulletSpeedMul;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 58;
-          b.y = bs.y + oy;
-          b.vx = Math.cos(ang) * spd;
-          b.vy = Math.sin(ang) * spd;
-          b.r = 6.5;
-          b.color = '#ff1744';
-          b.shape = 'diamond';
-          b.rot = ang;
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 58,
+          y: bs.y + oy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          r: 6.5,
+          color: '#ff1744',
+          shape: 'diamond',
+          rot: ang,
         });
       });
     }
@@ -714,20 +1419,14 @@ export function updateBoss(
       const spd = (185 + state.stageIdx * 2) * state.diff.bulletSpeedMul;
       for (let i = 0; i < arms; i++) {
         const a = bs.spiralAngle + ((Math.PI * 2) / arms) * i;
-        pools.eBullets.spawn((b) => {
-          b.x = bs.x - 30;
-          b.y = bs.y;
-          b.vx = Math.cos(a) * spd;
-          b.vy = Math.sin(a) * spd;
-          b.r = 6;
-          b.color = '#ff9100';
-          b.shape = 'orb';
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
+        spawnEnemyBullet(pools, {
+          x: bs.x - 30,
+          y: bs.y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          r: 6,
+          color: '#ff9100',
+          shape: 'orb',
         });
       }
       bs.spiralCd = bs.phase === 3 ? 0.34 : 0.45;
