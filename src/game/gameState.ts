@@ -1,0 +1,293 @@
+import { CANVAS_H, CANVAS_W, DIFFICULTY } from '../config/constants';
+import { STAGES } from '../config/stages';
+import type { LightningArc } from '../entities/pools';
+import type {
+  BossStyle,
+  DifficultyConfig,
+  DifficultyKey,
+  PrimaryWeaponId,
+  SecondaryWeaponId,
+  ShipId,
+  StageConfig,
+  UltId,
+} from './types';
+
+export interface PlayerState {
+  x: number;
+  y: number;
+  prevY: number;
+  bank: number;
+  hp: number;
+  maxHp: number;
+  invuln: number;
+  primary: PrimaryWeaponId;
+  weaponLv: number;
+  secondary: SecondaryWeaponId;
+  ultType: UltId;
+  ultStocks: number;
+  maxUltStocks: number;
+  ultCharge: number;
+  shootCd: number;
+  subCd: number;
+  orbitAngle: number;
+}
+
+export interface BossState {
+  name: string;
+  style: BossStyle;
+  color: string;
+  x: number;
+  y: number;
+  targetX: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  barsLeft: number;
+  totalBars: number;
+  armorDef: number;
+  berserk: boolean;
+  shield: number;
+  maxShield: number;
+  shieldCd: number;
+  t: number;
+  phase: 1 | 2 | 3;
+  carIdx: number;
+  altToggle: number;
+  fanCd: number;
+  turretCd: number;
+  droneCd: number;
+  spiralCd: number;
+  spiralAngle: number;
+  laserState: 'idle' | 'charge' | 'fire';
+  laserTimer: number;
+  laserCd: number;
+  hitFlash: number;
+  stunTimer: number;
+  dying: boolean;
+  dieTimer: number;
+}
+
+export type ActiveUlt =
+  | { type: 'nuke'; x: number; y: number; r: number; maxR: number; delay: number; exploded: boolean }
+  | { type: 'beam'; timer: number; maxTimer: number; tickCd: number }
+  | { type: 'emp'; timer: number; maxTimer: number; r: number; maxR: number };
+
+export interface ScheduledEvent {
+  t: number;
+  fn: () => void;
+}
+
+export interface StarProp {
+  x: number;
+  y: number;
+  r: number;
+  speed: number;
+  twinkle: number;
+}
+
+export interface StructureProp {
+  x: number;
+  w: number;
+  h: number;
+  topH: number;
+  speed: number;
+  neon: string;
+  seed: number;
+}
+
+export interface CloudProp {
+  layer: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  speed: number;
+}
+
+export interface EmberProp {
+  x: number;
+  y: number;
+  r: number;
+  vx: number;
+  vy: number;
+}
+
+export interface WindLineProp {
+  x: number;
+  y: number;
+  len: number;
+  speed: number;
+}
+
+export interface BackgroundProps {
+  stars: StarProp[];
+  structures: StructureProp[];
+  clouds: CloudProp[];
+  embers: EmberProp[];
+  windLines: WindLineProp[];
+}
+
+export interface GameState {
+  running: boolean;
+  paused: boolean;
+  selectedShip: ShipId;
+  selectedStartUlt: UltId;
+  selectedStartStage: number;
+  diffKey: DifficultyKey;
+  diff: DifficultyConfig;
+  stageIdx: number;
+  time: number;
+  stageElapsed: number;
+  score: number;
+  stageScoreStart: number;
+  wave: number;
+  waveTimer: number;
+  waveSubTimer: number;
+  midEventDone: boolean;
+  hazardCd: number;
+  skyPhase: number;
+  lightningAlpha: number;
+  shake: number;
+  warningTimer: number;
+  bannerMsg: string;
+  bannerTimer: number;
+  combo: number;
+  comboTimer: number;
+  grazeCount: number;
+  stageGrazeCount: number;
+  stageTookDamage: boolean;
+  grazeFlash: number;
+  feverTimer: number;
+  floatCd: number;
+  enemyUid: number;
+  scheduledEvents: ScheduledEvent[];
+  lightningArcs: LightningArc[];
+  ultActive: ActiveUlt | null;
+  boss: BossState | null;
+  player: PlayerState;
+}
+
+export function createBackgroundProps(): BackgroundProps {
+  const neonPalette = ['#e879f9', '#38bdf8', '#f43f5e', '#facc15'];
+  return {
+    stars: Array.from({ length: 65 }, () => ({
+      x: Math.random() * CANVAS_W,
+      y: Math.random() * CANVAS_H,
+      r: 0.7 + Math.random() * 1.8,
+      speed: 12 + Math.random() * 32,
+      twinkle: Math.random() * Math.PI * 2,
+    })),
+    structures: Array.from({ length: 12 }, (_, i) => ({
+      x: i * 115,
+      w: 68 + Math.random() * 65,
+      h: 90 + Math.random() * 160,
+      topH: 48 + Math.random() * 68,
+      speed: 42,
+      neon: neonPalette[i % 4],
+      seed: i * 1.7,
+    })),
+    clouds: Array.from({ length: 22 }, (_, i) => {
+      const layer = i % 3;
+      return {
+        layer,
+        x: Math.random() * (CANVAS_W + 200),
+        y:
+          layer === 0
+            ? 55 + Math.random() * 220
+            : layer === 1
+              ? 180 + Math.random() * 250
+              : 340 + Math.random() * 180,
+        w: (layer === 0 ? 110 : layer === 1 ? 160 : 220) + Math.random() * 110,
+        h: (layer === 0 ? 28 : layer === 1 ? 42 : 58) + Math.random() * 22,
+        speed: layer === 0 ? 35 : layer === 1 ? 75 : 145,
+      };
+    }),
+    embers: Array.from({ length: 32 }, () => ({
+      x: Math.random() * CANVAS_W,
+      y: Math.random() * CANVAS_H,
+      r: 1.5 + Math.random() * 3,
+      vx: -40 - Math.random() * 60,
+      vy: -30 - Math.random() * 55,
+    })),
+    windLines: Array.from({ length: 16 }, () => ({
+      x: Math.random() * CANVAS_W,
+      y: Math.random() * CANVAS_H,
+      len: 45 + Math.random() * 95,
+      speed: 420 + Math.random() * 260,
+    })),
+  };
+}
+
+export function createInitialGameState(): GameState {
+  return {
+    running: false,
+    paused: false,
+    selectedShip: 'valkyrie',
+    selectedStartUlt: 'nuke',
+    selectedStartStage: 1,
+    diffKey: 'normal',
+    diff: DIFFICULTY.normal,
+    stageIdx: 0,
+    time: 0,
+    stageElapsed: 0,
+    score: 0,
+    stageScoreStart: 0,
+    wave: 1,
+    waveTimer: 0,
+    waveSubTimer: 0,
+    midEventDone: false,
+    hazardCd: 3.0,
+    skyPhase: 0,
+    lightningAlpha: 0,
+    shake: 0,
+    warningTimer: 0,
+    bannerMsg: '',
+    bannerTimer: 0,
+    combo: 0,
+    comboTimer: 0,
+    grazeCount: 0,
+    stageGrazeCount: 0,
+    stageTookDamage: false,
+    grazeFlash: 0,
+    feverTimer: 0,
+    floatCd: 0,
+    enemyUid: 1,
+    scheduledEvents: [],
+    lightningArcs: [],
+    ultActive: null,
+    boss: null,
+    player: {
+      x: 140,
+      y: CANVAS_H / 2,
+      prevY: CANVAS_H / 2,
+      bank: 0,
+      hp: 4,
+      maxHp: 4,
+      invuln: 0,
+      primary: 'vulcan',
+      weaponLv: 1,
+      secondary: 'homing',
+      ultType: 'nuke',
+      ultStocks: 1,
+      maxUltStocks: 3,
+      ultCharge: 0,
+      shootCd: 0,
+      subCd: 0,
+      orbitAngle: 0,
+    },
+  };
+}
+
+export function currentStage(state: GameState): StageConfig {
+  return STAGES[state.stageIdx] || STAGES[0];
+}
+
+export function showBanner(state: GameState, text: string): void {
+  state.bannerMsg = text;
+  state.bannerTimer = 2.0;
+}
+
+export function scheduleEvent(state: GameState, delay: number, fn: () => void): void {
+  state.scheduledEvents.push({ t: delay, fn });
+}
