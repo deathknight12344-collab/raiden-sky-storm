@@ -1,7 +1,9 @@
+import { BOUNTY_DEFS } from '../config/bounties';
 import { DIFFICULTY } from '../config/constants';
 import { UPGRADE_COSTS, UPGRADE_DEFS } from '../config/hangar';
 import { SHIPS, SHIP_ORDER } from '../config/ships';
 import { STAGES } from '../config/stages';
+import { TACTICAL_CHIPS } from '../config/tacticalChips';
 import {
   PRIMARY_ORDER,
   PRIMARY_WEAPONS,
@@ -12,11 +14,13 @@ import {
 } from '../config/weapons';
 import type { GameEngine, GameOverSummary, StageClearSummary } from '../game/gameEngine';
 import type {
+  BountyId,
   DifficultyKey,
   PrimaryWeaponId,
   SecondaryWeaponId,
   ShipId,
   StageRank,
+  TacticalChipId,
   UltId,
   UpgradeId,
 } from '../game/types';
@@ -26,10 +30,12 @@ import { audioSys } from '../systems/audio';
 import { getAtkMul } from '../systems/grazeFeverSystem';
 import { bindInstantButton } from '../systems/inputSystem';
 import { saveSys } from '../systems/saveSystem';
+import { getChipStacks, getEquippedChipEntries } from '../systems/tacticalChipSystem';
 
 export class UIManager {
   private readonly engine: GameEngine;
   private hangarReturnScreen: 'start' | 'end' = 'start';
+  private pendingStageSummary: StageClearSummary | null = null;
 
   constructor(engine: GameEngine) {
     this.engine = engine;
@@ -113,6 +119,28 @@ export class UIManager {
 
     document.getElementById('hangar-close-btn')?.addEventListener('click', () => {
       this.closeHangar();
+    });
+
+    document.getElementById('btn-open-bounties-start')?.addEventListener('click', () => {
+      this.openBounties();
+    });
+
+    document.getElementById('bounties-close-btn')?.addEventListener('click', () => {
+      this.closeBounties();
+    });
+
+    document.getElementById('bounties-open-hangar-btn')?.addEventListener('click', () => {
+      document.getElementById('screen-bounties')?.classList.add('hidden');
+      this.openHangar('start');
+    });
+
+    document.getElementById('btn-bounties-claim-all')?.addEventListener('click', () => {
+      const gained = saveSys.claimAllBounties();
+      if (gained > 0) {
+        audioSys.init();
+        audioSys.powerup();
+        this.renderBountiesUI();
+      }
     });
 
     ULT_ORDER.forEach((ultId) => {
@@ -199,6 +227,8 @@ export class UIManager {
     document.getElementById('armory-panel')?.classList.add('hidden');
     document.getElementById('screen-start')?.classList.add('hidden');
     document.getElementById('screen-end')?.classList.add('hidden');
+    document.getElementById('screen-chip-select')?.classList.add('hidden');
+    document.getElementById('screen-bounties')?.classList.add('hidden');
     document.getElementById('hud-controls')?.classList.remove('hidden');
     const pauseBtn = document.getElementById('btn-pause');
     if (pauseBtn) pauseBtn.textContent = '暫停';
@@ -346,6 +376,7 @@ export class UIManager {
     if (cEl) cEl.textContent = `🪙 金幣：${saveSys.data.coins.toLocaleString()}`;
     const brEl = document.getElementById('start-bossrush-best');
     if (brEl) brEl.textContent = `🔥 魔王連戰最佳：${saveSys.data.bossRushBest} 連勝`;
+    this.syncBountyBadge();
 
     const rankColors: Record<StageRank, string> = {
       S: '#fbbf24',
@@ -375,10 +406,118 @@ export class UIManager {
     });
   }
 
+  private syncBountyBadge(): void {
+    const badge = document.getElementById('bounty-notif-badge');
+    if (!badge) return;
+    const unclaimed = saveSys.getUnclaimedBountyCount();
+    badge.textContent = String(unclaimed);
+    badge.classList.toggle('hidden', unclaimed <= 0);
+  }
+
+  openBounties(): void {
+    document.getElementById('screen-start')?.classList.add('hidden');
+    document.getElementById('screen-hangar')?.classList.add('hidden');
+    document.getElementById('screen-bounties')?.classList.remove('hidden');
+    this.renderBountiesUI();
+  }
+
+  closeBounties(): void {
+    document.getElementById('screen-bounties')?.classList.add('hidden');
+    this.renderStartStageButtons();
+    document.getElementById('screen-start')?.classList.remove('hidden');
+  }
+
+  renderBountiesUI(): void {
+    const coinsEl = document.getElementById('bounties-coins');
+    if (coinsEl) coinsEl.textContent = `🪙 ${saveSys.data.coins.toLocaleString()}`;
+
+    const completedCount = BOUNTY_DEFS.filter((b) => saveSys.isBountyCompleted(b.id)).length;
+    const claimedCount = BOUNTY_DEFS.filter((b) => saveSys.isBountyClaimed(b.id)).length;
+    const unclaimedCount = saveSys.getUnclaimedBountyCount();
+    const unclaimedCoins = BOUNTY_DEFS.reduce(
+      (sum, b) =>
+        saveSys.isBountyCompleted(b.id) && !saveSys.isBountyClaimed(b.id)
+          ? sum + b.rewardCoins
+          : sum,
+      0
+    );
+
+    const claimAllBtn = document.getElementById('btn-bounties-claim-all');
+    if (claimAllBtn) {
+      claimAllBtn.classList.toggle('hidden', unclaimedCount <= 0);
+      if (unclaimedCount > 0) {
+        claimAllBtn.textContent = `✨ 全部領取 (+${unclaimedCoins.toLocaleString()}🪙)`;
+      }
+    }
+
+    const summaryEl = document.getElementById('bounties-summary');
+    if (summaryEl) {
+      summaryEl.innerHTML =
+        `<span>挑戰進度：<b style="color:#4ade80;">${completedCount} / ${BOUNTY_DEFS.length}</b> 已達成 ｜ 已領取 <b>${claimedCount}</b> 項</span>` +
+        `<span style="color:${unclaimedCount > 0 ? '#fde047' : '#94a3b8'};font-weight:bold;">${
+          unclaimedCount > 0
+            ? `🎁 有 ${unclaimedCount} 項懸賞可領取（共 +${unclaimedCoins.toLocaleString()} 🪙）`
+            : '完成戰鬥目標即可解鎖高額金幣賞金！'
+        }</span>`;
+    }
+
+    const listEl = document.getElementById('bounties-list');
+    if (!listEl) return;
+
+    listEl.innerHTML = BOUNTY_DEFS.map((b) => {
+      const curRaw = saveSys.getBountyCurrentValue(b.id);
+      const cur = Math.min(b.target, curRaw);
+      const pct = Math.min(100, Math.round((cur / b.target) * 100));
+      const completed = saveSys.isBountyCompleted(b.id);
+      const claimed = saveSys.isBountyClaimed(b.id);
+      const ready = completed && !claimed;
+      const cardCls = claimed ? 'claimed' : ready ? 'ready' : '';
+      const catLabel = b.category === 'daily' ? '每日挑戰' : '長期成就';
+      const btnCls = claimed ? 'claimed' : ready ? 'ready' : '';
+      const btnText = claimed ? '✅ 已領取' : ready ? '🪙 一鍵領取' : '進行中';
+
+      return `<div class="bounty-card ${cardCls}">
+        <div>
+          <div class="bounty-card-head">
+            <div class="bounty-title-row"><span>${b.icon}</span><span>${b.title}</span></div>
+            <span class="bounty-cat-tag ${b.category}">${catLabel}</span>
+          </div>
+          <div class="bounty-desc">${b.desc}</div>
+        </div>
+        <div class="bounty-progress-wrap">
+          <div class="bounty-progress-track">
+            <div class="bounty-progress-fill" style="width:${completed ? 100 : pct}%"></div>
+          </div>
+          <span class="bounty-progress-text">${completed ? b.target : cur} / ${b.target}${b.unit}</span>
+        </div>
+        <div class="bounty-card-foot">
+          <span class="bounty-reward">賞金：🪙 ${b.rewardCoins.toLocaleString()}</span>
+          <button class="bounty-claim-btn ${btnCls}" ${ready ? '' : 'disabled'} data-claim-bounty="${b.id}">${btnText}</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    listEl.querySelectorAll<HTMLButtonElement>('[data-claim-bounty]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.claimBounty as BountyId | undefined;
+        if (!id) return;
+        const gained = saveSys.claimBounty(id);
+        if (gained > 0) {
+          audioSys.init();
+          audioSys.powerup();
+          this.renderBountiesUI();
+        }
+      });
+    });
+
+    this.syncBountyBadge();
+  }
+
   openHangar(fromScreen: 'start' | 'end'): void {
     this.hangarReturnScreen = fromScreen;
     document.getElementById('screen-start')?.classList.add('hidden');
     document.getElementById('screen-end')?.classList.add('hidden');
+    document.getElementById('screen-bounties')?.classList.add('hidden');
     document.getElementById('screen-hangar')?.classList.remove('hidden');
     this.renderHangarUI();
   }
@@ -469,6 +608,8 @@ export class UIManager {
     this.renderShipSelectUI();
     this.renderStartStageButtons();
     document.getElementById('screen-end')?.classList.add('hidden');
+    document.getElementById('screen-chip-select')?.classList.add('hidden');
+    document.getElementById('screen-bounties')?.classList.add('hidden');
     document.getElementById('screen-start')?.classList.remove('hidden');
   }
 
@@ -476,6 +617,96 @@ export class UIManager {
     document.getElementById('hud-controls')?.classList.add('hidden');
     document.getElementById('armory-panel')?.classList.add('hidden');
 
+    if (!summary.isFinal && summary.chipChoices.length > 0) {
+      this.pendingStageSummary = summary;
+      this.showChipSelectScreen(summary);
+      return;
+    }
+
+    this.renderStageClearSummary(summary, null);
+  }
+
+  private showChipSelectScreen(summary: StageClearSummary): void {
+    const subEl = document.getElementById('chip-select-sub');
+    if (subEl) {
+      subEl.textContent = `擊破 Stage ${summary.stageId} 魔王【${summary.bossName}】！請挑選 1 張戰術強化晶片（本局戰役持續疊加）`;
+    }
+
+    const rarityLabels = {
+      rare: 'RARE 精良',
+      epic: 'EPIC 史詩',
+      legendary: 'LEGENDARY 傳說',
+    };
+
+    const gridEl = document.getElementById('chip-select-grid');
+    if (gridEl) {
+      gridEl.innerHTML = summary.chipChoices
+        .map((chipId) => {
+          const def = TACTICAL_CHIPS[chipId];
+          const curStacks = getChipStacks(this.engine.state, chipId);
+          const stackBadge =
+            curStacks > 0
+              ? `Lv.${curStacks} → Lv.${Math.min(def.maxStacks, curStacks + 1)} / ${def.maxStacks}`
+              : `NEW・上限 ${def.maxStacks} 層`;
+          return `<button class="tactical-chip-card rarity-${def.rarity}" data-pick-chip="${chipId}">
+            <div>
+              <div class="chip-card-top">
+                <span class="chip-rarity-tag" style="color:${def.color};">${rarityLabels[def.rarity]}</span>
+                <span class="chip-stack-tag">${stackBadge}</span>
+              </div>
+              <div class="chip-card-title" style="color:${def.color};">
+                <span class="chip-card-icon">${def.icon}</span>
+                <span>【${def.name}】</span>
+              </div>
+              <div class="chip-card-desc">${def.summary}</div>
+              <div class="chip-card-stack-note">${def.stackNote}</div>
+            </div>
+            <div class="chip-card-cta">安裝此晶片 ➔</div>
+          </button>`;
+        })
+        .join('');
+
+      gridEl.querySelectorAll<HTMLButtonElement>('[data-pick-chip]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const chipId = btn.dataset.pickChip as TacticalChipId | undefined;
+          if (!chipId) return;
+          this.engine.selectTacticalChip(chipId);
+          document.getElementById('screen-chip-select')?.classList.add('hidden');
+          const pending = this.pendingStageSummary;
+          this.pendingStageSummary = null;
+          if (pending) {
+            pending.playerHp = this.engine.state.player.hp;
+            pending.playerMaxHp = this.engine.state.player.maxHp;
+            this.renderStageClearSummary(pending, chipId);
+          }
+        });
+      });
+    }
+
+    const ownedEl = document.getElementById('chip-select-owned');
+    if (ownedEl) {
+      const owned = getEquippedChipEntries(this.engine.state);
+      if (owned.length === 0) {
+        ownedEl.innerHTML = `<span style="color:#94a3b8;">本局已裝備戰術晶片：尚無（挑選第一張開啟 Roguelike 流派構築！）</span>`;
+      } else {
+        ownedEl.innerHTML =
+          `<span style="color:#7dd3fc;font-weight:bold;">本局已裝備晶片：</span>` +
+          owned
+            .map((entry) => {
+              const def = TACTICAL_CHIPS[entry.id];
+              return `<span class="chip-owned-pill" style="border-color:${def.color};">${def.icon} ${def.name} ×${entry.stacks}</span>`;
+            })
+            .join('');
+      }
+    }
+
+    document.getElementById('screen-chip-select')?.classList.remove('hidden');
+  }
+
+  private renderStageClearSummary(
+    summary: StageClearSummary,
+    pickedChipId: TacticalChipId | null
+  ): void {
     const isBossRush = summary.mode === 'boss_rush';
     const titleEl = document.getElementById('end-title');
     if (titleEl) {
@@ -496,6 +727,18 @@ export class UIManager {
     const unlockMsg = summary.unlockedShipName
       ? `<br><span style="color:#fde047;font-weight:bold;">🎉 隱藏戰機【${summary.unlockedShipName}】已解鎖！可至主選單選用！</span>`
       : '';
+    const pickedChip = pickedChipId ? TACTICAL_CHIPS[pickedChipId] : null;
+    const pickedChipMsg = pickedChip
+      ? `<br><span style="color:${pickedChip.color};font-weight:bold;">🧩 已裝備戰術晶片：${pickedChip.icon}【${pickedChip.name}】Lv.${getChipStacks(this.engine.state, pickedChip.id)}</span>`
+      : '';
+
+    const ownedChips = getEquippedChipEntries(this.engine.state);
+    const buildSummaryHtml =
+      ownedChips.length > 0
+        ? `<br><span style="font-size:12.5px;color:#cbd5e1;">本局晶片流派：${ownedChips
+            .map((c) => `${TACTICAL_CHIPS[c.id].icon}${TACTICAL_CHIPS[c.id].name}×${c.stacks}`)
+            .join(' ｜ ')}</span>`
+        : '';
 
     const statsEl = document.getElementById('end-stats');
     if (statsEl) {
@@ -507,6 +750,8 @@ export class UIManager {
           `擊破魔王：<b>S${summary.stageId} ${summary.bossName}</b><br>` +
           `當前連勝：<b style="color:#fb7185;">${summary.bossRushStreak} / 20</b> ｜ 最佳連勝：<b style="color:#fbbf24;">${summary.bossRushBest}</b>${newBestTag}<br>` +
           `護盾回復：<b style="color:#38bdf8;">+${summary.healedShield} 格 (${summary.playerHp}/${summary.playerMaxHp})</b> ｜ 高額金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>)` +
+          pickedChipMsg +
+          buildSummaryHtml +
           (summary.isFinal
             ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜單挑連續擊破全 20 隻魔王！稱霸蒼穹！</span>'
             : '<br><span style="color:#7dd3fc;">主武火力 +1・大絕 +1，準備迎戰下一隻魔王！</span>');
@@ -514,6 +759,8 @@ export class UIManager {
         statsEl.innerHTML =
           `擊破魔王：<b>${summary.bossName}</b><br>` +
           `總分：<b>${summary.score.toLocaleString()}</b> ｜ 本關獲得：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>) ｜ 評價：<b style="color:#fbbf24;font-size:22px;">${summary.rank}</b>` +
+          pickedChipMsg +
+          buildSummaryHtml +
           (summary.isFinal
             ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜全破《雷電：蒼穹風暴》全部 20 大關卡！</span>' +
               unlockMsg
@@ -565,6 +812,7 @@ export class UIManager {
   private showGameOverScreen(summary: GameOverSummary): void {
     document.getElementById('hud-controls')?.classList.add('hidden');
     document.getElementById('armory-panel')?.classList.add('hidden');
+    document.getElementById('screen-chip-select')?.classList.add('hidden');
 
     const isBossRush = summary.mode === 'boss_rush';
     const titleEl = document.getElementById('end-title');

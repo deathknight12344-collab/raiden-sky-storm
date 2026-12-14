@@ -4,6 +4,7 @@ import { STAGES } from '../config/stages';
 import { PRIMARY_WEAPONS, SECONDARY_WEAPONS, ULTIMATES, ULT_ORDER } from '../config/weapons';
 import { spawnBoss, updateBoss } from '../entities/boss';
 import { updateEnemies } from '../entities/enemy';
+import { updateMiniBoss } from '../entities/miniBoss';
 import {
   damagePlayer,
   firePrimaryWeapon,
@@ -18,10 +19,19 @@ import { createGamePools, type GamePools } from '../entities/pools';
 import { GameRenderer } from '../renderer/renderer';
 import { SHIP_GLOW_COLORS } from '../renderer/shipRenderer';
 import { audioSys } from '../systems/audio';
+import { trackBountyStageClear } from '../systems/bountySystem';
 import { updateGrazeFeverTimers } from '../systems/grazeFeverSystem';
 import { InputSystem, type GamepadMoveVector } from '../systems/inputSystem';
 import { saveSys } from '../systems/saveSystem';
 import { updateCurrentStage, updateHazards, updateStageHazards } from '../systems/stageSystem';
+import {
+  applyChipSelection,
+  getChipCoinMul,
+  getChipFireRateMul,
+  getChipMaxHpBonus,
+  rollChipChoices,
+  updateTacticalDrones,
+} from '../systems/tacticalChipSystem';
 import {
   createBackgroundProps,
   createInitialGameState,
@@ -37,6 +47,7 @@ import type {
   SecondaryWeaponId,
   ShipId,
   StageRank,
+  TacticalChipId,
   UltId,
 } from './types';
 
@@ -60,6 +71,7 @@ export interface StageClearSummary {
   healedShield: number;
   playerHp: number;
   playerMaxHp: number;
+  chipChoices: TacticalChipId[];
 }
 
 export interface GameOverSummary {
@@ -204,12 +216,22 @@ export class GameEngine {
     s.afterimages = [];
     s.ultActive = null;
     s.boss = null;
+    s.miniBoss = null;
+    s.miniBossSpawned = false;
     s.lightningArcs = [];
     s.bossArcs = [];
     s.scheduledEvents = [];
 
+    if (!keepPlayer) {
+      s.tacticalChips = {};
+      s.tacticalKillCounter = 0;
+      s.droneShootCd = 0.4;
+      s.pendingChipChoices = [];
+    }
+
     const shipBonusHp = s.selectedShip === 'seraph' ? 2 : s.selectedShip === 'crimson' ? 1 : 0;
-    const shipMaxHp = s.diff.maxHp + shipBonusHp + Math.floor(saveSys.getUpg('hp') / 2);
+    const shipMaxHp =
+      s.diff.maxHp + shipBonusHp + Math.floor(saveSys.getUpg('hp') / 2) + getChipMaxHpBonus(s);
 
     if (!keepPlayer) {
       s.time = 0;
@@ -332,11 +354,18 @@ export class GameEngine {
     this.hooks?.onSyncArmory();
   }
 
+  selectTacticalChip(id: TacticalChipId): void {
+    applyChipSelection(this.state, id);
+    this.hooks?.onUpdateUltBtn();
+  }
+
   jumpToBossTest(): void {
     if (this.state.boss) return;
     this.pools.enemies.clear();
     this.pools.eBullets.clear();
     this.pools.hazards.clear();
+    this.state.miniBoss = null;
+    this.state.miniBossSpawned = true;
     this.state.scheduledEvents = [];
     this.state.stageElapsed = currentStage(this.state).duration;
     this.state.wave = 5;
@@ -383,6 +412,12 @@ export class GameEngine {
       bonusTags.push('擦彈達人+15🪙');
     }
 
+    const coinMul = getChipCoinMul(s);
+    if (coinMul > 1.001) {
+      earnedCoins = Math.round(earnedCoins * coinMul);
+      bonusTags.push(`賞金獵人+${Math.round((coinMul - 1) * 100)}%`);
+    }
+
     let isNewBossRushBest = false;
     let healedShield = 0;
     if (isBossRush) {
@@ -399,6 +434,7 @@ export class GameEngine {
     }
 
     saveSys.addCoins(earnedCoins);
+    trackBountyStageClear(s, s.stageTookDamage, isBossRush ? s.bossRushStreak : 0);
 
     let unlockedShipName: string | null = null;
     if (isFinal && !isBossRush) {
@@ -420,6 +456,9 @@ export class GameEngine {
       saveSys.recordRank(st.id, rank);
     }
 
+    const chipChoices = isFinal ? [] : rollChipChoices(s, 3);
+    s.pendingChipChoices = chipChoices;
+
     this.hooks?.onStageClear({
       mode: s.mode,
       stageId: st.id,
@@ -440,6 +479,7 @@ export class GameEngine {
       healedShield,
       playerHp: s.player.hp,
       playerMaxHp: s.player.maxHp,
+      chipChoices,
     });
   }
 
@@ -458,6 +498,7 @@ export class GameEngine {
     if (s.mode === 'boss_rush') {
       saveSys.recordBossRushBest(s.bossRushStreak);
     }
+    saveSys.save();
 
     this.hooks?.onGameOver({
       mode: s.mode,
@@ -559,12 +600,14 @@ export class GameEngine {
       s.afterimageCd = s.feverTimer > 0 ? 0.026 : 0.036;
     }
 
+    const chipFireMul = getChipFireRateMul(s);
     const feverMul =
-      (s.feverTimer > 0 ? 1.32 : 1.0) * (s.selectedShip === 'emerald' ? 1.18 : 1.0);
+      (s.feverTimer > 0 ? 1.32 : 1.0) * (s.selectedShip === 'emerald' ? 1.18 : 1.0) * chipFireMul;
     p.shootCd -= simDt * feverMul;
     if (p.shootCd <= 0) p.shootCd = firePrimaryWeapon(s, this.pools, this.handleUltChanged);
-    p.subCd -= simDt;
+    p.subCd -= simDt * chipFireMul;
     if (p.subCd <= 0) p.subCd = fireSecondaryWeapon(s, this.pools);
+    updateTacticalDrones(s, this.pools, simDt);
 
     for (let i = s.lightningArcs.length - 1; i >= 0; i--) {
       s.lightningArcs[i].life -= simDt;
@@ -624,6 +667,7 @@ export class GameEngine {
     updateActiveUlt(s, this.pools, simDt, this.handleUltChanged);
     updatePlayerBullets(s, this.pools, simDt, this.handleUltChanged);
     updateEnemies(s, this.pools, simDt, this.handlePlayerDamage, this.handleUltChanged);
+    updateMiniBoss(s, this.pools, simDt, this.handlePlayerDamage);
     updateBoss(s, this.pools, simDt, this.handlePlayerDamage, () => this.onStageClear());
     updateEnemyBullets(s, this.pools, simDt, this.handlePlayerDamage, this.handleUltChanged);
     updateItems(s, this.pools, simDt, this.handleSyncArmory, this.handleUltChanged);

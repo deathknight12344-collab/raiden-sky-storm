@@ -3,6 +3,11 @@ import { currentStage, showBanner, type BossState, type GameState } from '../gam
 import { spriteLoader } from '../renderer/spriteLoader';
 import { audioSys } from '../systems/audioSystem';
 import { addScore, addUltCharge, getAtkMul } from '../systems/grazeFeverSystem';
+import {
+  getChipArmorPierce,
+  getChipBossDmgMul,
+  getChipShieldDmgMul,
+} from '../systems/tacticalChipSystem';
 import { spawnEnemy } from './enemy';
 import {
   spawnBossBerserkSmoke,
@@ -106,13 +111,14 @@ export function applyDamageToBoss(
   pierceDef = 0
 ): void {
   if (!state.boss || state.boss.dying) return;
-  // 魔王防禦減傷系統（電漿雷射可無視 35% 裝甲防禦！）
+  // 魔王防禦減傷系統（電漿雷射與穿甲核心晶片可無視裝甲防禦！）
   const baseDef = Math.min(0.42, state.boss.armorDef + (state.boss.berserk ? 0.05 : 0));
-  const defRate = Math.max(0, baseDef * (1 - pierceDef));
-  const atkScale = isUlt ? 1.0 : getAtkMul(state);
+  const totalPierce = Math.min(0.85, pierceDef + getChipArmorPierce(state));
+  const defRate = Math.max(0, baseDef * (1 - totalPierce));
+  const atkScale = isUlt ? 1.0 : getAtkMul(state) * getChipBossDmgMul(state);
   const realDmg = Math.max(0.35, dmg * atkScale * (1 - defRate));
   if (state.boss.shield > 0) {
-    state.boss.shield = Math.max(0, state.boss.shield - realDmg);
+    state.boss.shield = Math.max(0, state.boss.shield - realDmg * getChipShieldDmgMul(state));
     state.boss.hitFlash = 0.05;
     audioSys.shieldBlock();
     return;
@@ -136,8 +142,9 @@ export function applyDamageToBossTurret(
   const turret = bs.turrets[turretIdx];
   if (!turret || turret.destroyed) return false;
 
-  const defRate = Math.max(0, bs.armorDef * 0.5 * (1 - pierceDef));
-  const atkScale = isUlt ? 1.0 : getAtkMul(state);
+  const totalPierce = Math.min(0.85, pierceDef + getChipArmorPierce(state));
+  const defRate = Math.max(0, bs.armorDef * 0.5 * (1 - totalPierce));
+  const atkScale = isUlt ? 1.0 : getAtkMul(state) * getChipBossDmgMul(state);
   const realDmg = Math.max(0.4, dmg * atkScale * (1 - defRate));
 
   turret.hp -= realDmg;

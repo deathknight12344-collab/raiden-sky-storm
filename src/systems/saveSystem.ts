@@ -1,9 +1,52 @@
+import { BOUNTY_DEFS, BOUNTY_MAP } from '../config/bounties';
 import { SHIPS } from '../config/ships';
-import type { DifficultyKey, SaveData, ShipId, StageRank, UpgradeId } from '../game/types';
+import type {
+  BountyId,
+  BountySaveData,
+  BountyStats,
+  DifficultyKey,
+  SaveData,
+  ShipId,
+  StageRank,
+  UpgradeId,
+} from '../game/types';
 
 export const SAVE_STORAGE_KEY = 'raiden_sky_storm_save_v2';
 
 const RANK_ORDER: Record<StageRank, number> = { S: 4, A: 3, B: 2, C: 1 };
+
+function createDefaultBountyFlags(): Record<BountyId, boolean> {
+  return {
+    graze_50: false,
+    no_damage_stage: false,
+    combo_100: false,
+    boss_rush_5: false,
+    miniboss_3: false,
+    chips_5: false,
+    kills_500: false,
+    boss_clear_5: false,
+  };
+}
+
+function createDefaultBountyStats(): BountyStats {
+  return {
+    bestRunGraze: 0,
+    noDamageStages: 0,
+    bestCombo: 0,
+    minibossKills: 0,
+    maxChipsInRun: 0,
+    totalKills: 0,
+    bossesDefeated: 0,
+  };
+}
+
+function createDefaultBounties(): BountySaveData {
+  return {
+    completed: createDefaultBountyFlags(),
+    claimed: createDefaultBountyFlags(),
+    stats: createDefaultBountyStats(),
+  };
+}
 
 export class SaveSystem {
   readonly key = SAVE_STORAGE_KEY;
@@ -15,6 +58,7 @@ export class SaveSystem {
     clearedDiffs: { easy: false, normal: false, hell: false },
     lockResetV14: true,
     upgrades: { hp: 0, def: 0, atk: 0, spd: 0, ult: 0 },
+    bounties: createDefaultBounties(),
   };
 
   constructor() {
@@ -45,6 +89,24 @@ export class SaveSystem {
               parsed.clearedDiffs || {}
             );
           }
+
+          // Backward-compatible merge for Ace Challenges (bounties) without touching existing fields
+          const parsedBounties = parsed.bounties as Partial<BountySaveData> | undefined;
+          const defaults = createDefaultBounties();
+          if (parsedBounties && typeof parsedBounties === 'object') {
+            this.data.bounties = {
+              completed: Object.assign(defaults.completed, parsedBounties.completed || {}),
+              claimed: Object.assign(defaults.claimed, parsedBounties.claimed || {}),
+              stats: Object.assign(defaults.stats, parsedBounties.stats || {}),
+            };
+          } else {
+            this.data.bounties = defaults;
+          }
+
+          // Retroactively honor existing Boss Rush best record
+          if (this.data.bossRushBest >= BOUNTY_MAP.boss_rush_5.target) {
+            this.data.bounties.completed.boss_rush_5 = true;
+          }
         }
       }
     } catch {
@@ -70,6 +132,9 @@ export class SaveSystem {
   recordBossRushBest(streak: number): boolean {
     if (streak > this.data.bossRushBest) {
       this.data.bossRushBest = streak;
+      if (streak >= BOUNTY_MAP.boss_rush_5.target) {
+        this.data.bounties.completed.boss_rush_5 = true;
+      }
       this.save();
       return true;
     }
@@ -109,6 +174,71 @@ export class SaveSystem {
     if (!s || !s.unlockDiff) return true;
     return !!(this.data.clearedDiffs && this.data.clearedDiffs[s.unlockDiff]);
   }
+
+  getBountyCurrentValue(id: BountyId): number {
+    const stats = this.data.bounties.stats;
+    switch (id) {
+      case 'graze_50':
+        return stats.bestRunGraze;
+      case 'no_damage_stage':
+        return stats.noDamageStages;
+      case 'combo_100':
+        return stats.bestCombo;
+      case 'boss_rush_5':
+        return this.data.bossRushBest;
+      case 'miniboss_3':
+        return stats.minibossKills;
+      case 'chips_5':
+        return stats.maxChipsInRun;
+      case 'kills_500':
+        return stats.totalKills;
+      case 'boss_clear_5':
+        return stats.bossesDefeated;
+    }
+  }
+
+  isBountyCompleted(id: BountyId): boolean {
+    return (
+      Boolean(this.data.bounties.completed[id]) ||
+      this.getBountyCurrentValue(id) >= BOUNTY_MAP[id].target
+    );
+  }
+
+  isBountyClaimed(id: BountyId): boolean {
+    return Boolean(this.data.bounties.claimed[id]);
+  }
+
+  getUnclaimedBountyCount(): number {
+    return BOUNTY_DEFS.filter((b) => this.isBountyCompleted(b.id) && !this.isBountyClaimed(b.id))
+      .length;
+  }
+
+  claimBounty(id: BountyId): number {
+    if (!this.isBountyCompleted(id) || this.isBountyClaimed(id)) return 0;
+    const reward = BOUNTY_MAP[id].rewardCoins;
+    this.data.bounties.completed[id] = true;
+    this.data.bounties.claimed[id] = true;
+    this.data.coins += reward;
+    this.save();
+    return reward;
+  }
+
+  claimAllBounties(): number {
+    let total = 0;
+    for (const def of BOUNTY_DEFS) {
+      if (this.isBountyCompleted(def.id) && !this.isBountyClaimed(def.id)) {
+        this.data.bounties.completed[def.id] = true;
+        this.data.bounties.claimed[def.id] = true;
+        total += def.rewardCoins;
+      }
+    }
+    if (total > 0) {
+      this.data.coins += total;
+      this.save();
+    }
+    return total;
+  }
 }
 
 export const saveSys = new SaveSystem();
+

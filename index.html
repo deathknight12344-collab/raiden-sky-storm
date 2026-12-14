@@ -102,6 +102,7 @@
       <span id="start-bossrush-best" style="font-size:12px;color:#fb7185;font-weight:bold;">🔥 魔王連戰最佳：0 連勝</span>
       <span id="gamepad-status" class="gamepad-pill">🎮 手把待命</span>
       <button id="btn-open-hangar-start" class="chip-btn active" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>
+      <button id="btn-open-bounties-start" class="chip-btn active bounty-trigger-btn">🏆 懸賞任務 <span id="bounty-notif-badge" class="notif-badge hidden">0</span></button>
     </div>
 
     <div class="section-label">1. 選擇出擊戰機 (含 3 架難度通關解鎖隱藏機)</div>
@@ -138,6 +139,18 @@
     </div>
   </div>
 
+  <!-- Roguelike Tactical Chip 3-Pick-1 Screen -->
+  <div id="screen-chip-select" class="overlay hidden">
+    <div class="chip-select-box">
+      <div class="chip-select-header">
+        <h2>⚡ 戰術強化晶片三選一</h2>
+        <div id="chip-select-sub" class="subtitle" style="margin-bottom:0;">擊破關卡魔王獎勵！請選擇 1 張戰術晶片（本局戰役持續疊加）</div>
+      </div>
+      <div id="chip-select-grid" class="chip-card-grid"></div>
+      <div id="chip-select-owned" class="chip-owned-bar"></div>
+    </div>
+  </div>
+
   <!-- Stage Clear / Game Over Screen -->
   <div id="screen-end" class="overlay hidden">
     <h1 id="end-title">STAGE 1 CLEAR!</h1>
@@ -160,6 +173,28 @@
     <div id="hangar-list"></div>
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;">
       <button class="btn btn-normal" id="hangar-close-btn">完成改裝並返回</button>
+    </div>
+  </div>
+</div>
+
+<!-- Ace Challenges / Bounty Missions Screen -->
+<div id="screen-bounties" class="overlay hidden">
+  <div class="bounty-box">
+    <div class="hangar-header">
+      <div>
+        <h2 style="color:#fde047;font-size:18px;letter-spacing:1px;">🏆 王牌挑戰・懸賞任務</h2>
+        <small style="color:#94a3b8;font-size:11px;">達成每日與長期王牌目標，一鍵領取高額金幣投入機庫改裝（永久存檔）</small>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button id="btn-bounties-claim-all" class="hangar-buy hidden" style="border-color:#4ade80;background:rgba(34,197,94,0.28);color:#dcfce7;">✨ 全部領取</button>
+        <div id="bounties-coins" style="font-size:16px;font-weight:bold;color:#fde047;">🪙 0</div>
+      </div>
+    </div>
+    <div id="bounties-summary" class="bounty-summary-bar"></div>
+    <div id="bounties-list" class="bounty-grid"></div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;flex-wrap:wrap;">
+      <button class="btn" id="bounties-open-hangar-btn" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 前往機庫改裝</button>
+      <button class="btn btn-normal" id="bounties-close-btn">返回主選單</button>
     </div>
   </div>
 </div>

@@ -157,6 +157,76 @@ export interface UpgradeDef {
 
 export type GameMode = 'campaign' | 'boss_rush';
 
+export type TacticalChipId =
+  | 'crit_core'
+  | 'chain_lightning'
+  | 'vampiric_field'
+  | 'drone_squad'
+  | 'overclock_reactor'
+  | 'rapid_autoloader'
+  | 'armor_piercer'
+  | 'aegis_plating'
+  | 'fever_catalyst'
+  | 'graze_magnet'
+  | 'bounty_hunter'
+  | 'berserk_nova';
+
+export type ChipRarity = 'rare' | 'epic' | 'legendary';
+
+export interface TacticalChipDef {
+  id: TacticalChipId;
+  name: string;
+  icon: string;
+  rarity: ChipRarity;
+  color: string;
+  maxStacks: number;
+  summary: string;
+  stackNote: string;
+}
+
+export type MiniBossArchetype =
+  | 'heavy_cruiser'
+  | 'twin_laser'
+  | 'aegis_carrier'
+  | 'plasma_destroyer';
+
+export type BountyId =
+  | 'graze_50'
+  | 'no_damage_stage'
+  | 'combo_100'
+  | 'boss_rush_5'
+  | 'miniboss_3'
+  | 'chips_5'
+  | 'kills_500'
+  | 'boss_clear_5';
+
+export interface BountyStats {
+  bestRunGraze: number;
+  noDamageStages: number;
+  bestCombo: number;
+  minibossKills: number;
+  maxChipsInRun: number;
+  totalKills: number;
+  bossesDefeated: number;
+}
+
+export interface BountySaveData {
+  completed: Record<BountyId, boolean>;
+  claimed: Record<BountyId, boolean>;
+  stats: BountyStats;
+}
+
+export interface BountyDef {
+  id: BountyId;
+  icon: string;
+  title: string;
+  category: 'daily' | 'career';
+  desc: string;
+  target: number;
+  rewardCoins: number;
+  unit: string;
+}
+
 export interface SaveData {
   highScore: number;
   coins: number;
@@ -165,4 +235,6 @@ export interface SaveData {
   clearedDiffs: Record<DifficultyKey, boolean>;
   lockResetV14: boolean;
   upgrades: Record<UpgradeId, number>;
+  bounties: BountySaveData;
 }
+

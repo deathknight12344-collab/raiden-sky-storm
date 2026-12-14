@@ -1,4 +1,5 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
+import { TACTICAL_CHIPS } from '../config/tacticalChips';
 import {
   PRIMARY_ORDER,
   PRIMARY_WEAPONS,
@@ -9,7 +10,9 @@ import type { GamePools } from '../entities/pools';
 import { currentStage, type GameState } from '../game/gameState';
 import { getComboMul } from '../systems/grazeFeverSystem';
 import { saveSys } from '../systems/saveSystem';
+import { getEquippedChipEntries, getVampiricThreshold } from '../systems/tacticalChipSystem';
 import { drawGlowSprite, drawNeonBeam } from './glowCache';
+import { drawMiniBossHud } from './miniBossRenderer';
 
 export function drawHazards(
   ctx: CanvasRenderingContext2D,
@@ -200,6 +203,35 @@ export function drawItems(ctx: CanvasRenderingContext2D, pools: GamePools): void
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('$', 0, 0.5);
+      ctx.restore();
+      return;
+    }
+    if (it.type === 'U') {
+      const pulse = 1 + 0.1 * Math.sin(it.t * 10);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlowSprite(ctx, '#fde047', it.x, it.y, 34 * pulse, 0.78);
+      drawGlowSprite(ctx, '#38bdf8', it.x, it.y, 24, 0.55);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(it.x, it.y);
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-20, -15, 40, 30, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-15, -10, 30, 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('UP+', 0, 0.5);
       ctx.restore();
       return;
     }
@@ -447,6 +479,20 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       ctx.lineTo(-5, -3.5);
       ctx.lineTo(-5, 3.5);
       ctx.closePath();
+      ctx.fill();
+    } else if (b.type === 'drone_bolt') {
+      drawGlowSprite(ctx, '#38bdf8', -4, 0, 16, 0.8);
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-9, -3.2);
+      ctx.lineTo(-5, 0);
+      ctx.lineTo(-9, 3.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(-4, -1.2, 11, 2.4, 1.2);
       ctx.fill();
     } else {
       drawGlowSprite(ctx, b.color, 0, 0, 17, 0.62);
@@ -845,14 +891,31 @@ export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameSta
       63
     );
 
+    let leftHudY = 80;
     if (state.mode === 'boss_rush') {
       ctx.fillStyle = '#fbbf24';
       ctx.font = 'bold 12px sans-serif';
       ctx.fillText(
         `🔥 BOSS RUSH ${st.id}/20 ｜ 連勝：${state.bossRushStreak} (最佳：${saveSys.data.bossRushBest})`,
         16,
-        80
+        leftHudY
       );
+      leftHudY += 17;
+    }
+
+    const equippedChips = getEquippedChipEntries(state);
+    if (equippedChips.length > 0) {
+      const vampNeed = getVampiricThreshold(state);
+      const chipSummary = equippedChips
+        .slice(0, 6)
+        .map((c) => `${TACTICAL_CHIPS[c.id].icon}×${c.stacks}`)
+        .join(' ');
+      const extraMore = equippedChips.length > 6 ? ` +${equippedChips.length - 6}` : '';
+      const vampSuffix =
+        vampNeed > 0 ? ` ｜ 💚${state.tacticalKillCounter}/${vampNeed}` : '';
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = 'bold 11.5px sans-serif';
+      ctx.fillText(`🧩 晶片：${chipSummary}${extraMore}${vampSuffix}`, 16, leftHudY);
     }
 
     if (!state.boss) {
@@ -867,6 +930,14 @@ export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameSta
       ctx.strokeStyle = 'rgba(255,255,255,0.45)';
       ctx.lineWidth = 1;
       ctx.strokeRect(px, py, pw, 8);
+
+      // 50% mid-stage Bounty Elite Warship marker notch
+      if (state.mode === 'campaign') {
+        const midX = px + pw * 0.5;
+        ctx.fillStyle = state.miniBossSpawned ? '#4ade80' : '#fbbf24';
+        ctx.fillRect(midX - 1.5, py - 2, 3, 12);
+      }
+
       ctx.fillStyle = '#e2e8f0';
       ctx.font = '11px sans-serif';
       ctx.textAlign = 'center';
@@ -876,5 +947,7 @@ export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameSta
         py + 11
       );
     }
+
+    drawMiniBossHud(ctx, state);
   }
 }
