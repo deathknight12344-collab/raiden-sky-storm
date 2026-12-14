@@ -21,11 +21,32 @@
 <div id="game-container">
   <canvas id="gameCanvas" width="960" height="540"></canvas>
 
+  <!-- Always-accessible Top-Right Audio Controls -->
+  <div id="top-audio-controls">
+    <button id="btn-volume" class="hud-btn">🎚 音量</button>
+    <button id="btn-mute" class="hud-btn">🔊</button>
+    <div id="audio-panel" class="hidden">
+      <div class="audio-panel-header">
+        <span>🎧 音訊音量設定</span>
+        <span id="audio-source-badge" class="audio-badge">合成音</span>
+      </div>
+      <label class="audio-slider-row" for="vol-bgm">
+        <span>🎵 音樂</span>
+        <input id="vol-bgm" type="range" min="0" max="100" value="70" />
+        <b id="vol-bgm-val">70%</b>
+      </label>
+      <label class="audio-slider-row" for="vol-sfx">
+        <span>💥 音效</span>
+        <input id="vol-sfx" type="range" min="0" max="100" value="80" />
+        <b id="vol-sfx-val">80%</b>
+      </label>
+    </div>
+  </div>
+
   <!-- In-game HUD Controls -->
   <div id="hud-controls" class="hidden">
     <button id="btn-armory" class="hud-btn">🧪 武器/選關</button>
     <button id="btn-pause" class="hud-btn">暫停</button>
-    <button id="btn-mute" class="hud-btn">🔊 音樂</button>
 
     <div id="armory-panel" class="hidden">
       <div class="armory-row">

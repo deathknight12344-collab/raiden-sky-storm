@@ -1,6 +1,7 @@
 import './styles/main.css';
 import { GameEngine } from './game/gameEngine';
 import { spriteLoader } from './renderer/spriteLoader';
+import { audioSys } from './systems/audio';
 import { UIManager } from './ui/uiManager';
 
 function bootstrap(): void {
@@ -10,6 +11,7 @@ function bootstrap(): void {
   }
 
   spriteLoader.preloadShips();
+  audioSys.preloadBgm();
   const engine = new GameEngine(canvas);
   new UIManager(engine);
   engine.startLoop();
