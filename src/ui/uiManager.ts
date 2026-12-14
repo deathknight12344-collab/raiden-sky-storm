@@ -89,7 +89,14 @@ export class UIManager {
         audioSys.getTrackStatus('normal') === 'available' ||
         audioSys.getTrackStatus('boss') === 'available';
       const isMp3 = src === 'mp3' || (src === 'idle' && hasMp3);
-      badge.textContent = isMp3 ? 'MP3 音檔' : '合成音';
+      if (isMp3) {
+        badge.textContent = 'MP3 音檔';
+        badge.title = '使用 public/audio/ MP3 背景音樂';
+      } else {
+        const info = audioSys.getCurrentSynthTrackInfo();
+        badge.textContent = src === 'synth' && info.overdrive ? '🔥搖滾加速' : '搖滾合成';
+        badge.title = `${info.genre} · ${info.title} (${info.bpm} BPM${info.semitoneShift > 0 ? ` · +${info.semitoneShift} 半音` : ''})`;
+      }
       badge.classList.toggle('mp3', isMp3);
     }
   }

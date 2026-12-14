@@ -267,8 +267,9 @@ export class GameEngine {
       spawnBoss(s);
     } else {
       showBanner(s, `STAGE ${st.id}：${st.name} — 出擊！`);
-      audioSys.startBgm('normal', s.stageIdx, () => s.running && !s.paused);
+      audioSys.startBgm('normal', s.stageIdx, () => s.running && !s.paused, st.theme);
     }
+    audioSys.syncBgmIntensity(s.feverTimer > 0, false);
     this.hooks?.onStageLoaded();
     this.hooks?.onSyncArmory();
   }
@@ -626,6 +627,7 @@ export class GameEngine {
     updateBoss(s, this.pools, simDt, this.handlePlayerDamage, () => this.onStageClear());
     updateEnemyBullets(s, this.pools, simDt, this.handlePlayerDamage, this.handleUltChanged);
     updateItems(s, this.pools, simDt, this.handleSyncArmory, this.handleUltChanged);
+    audioSys.syncBgmIntensity(s.feverTimer > 0, Boolean(s.boss && !s.boss.dying && s.boss.berserk));
 
     // Pooled VFX updates
     this.pools.particles.forEachActive((pt) => {
