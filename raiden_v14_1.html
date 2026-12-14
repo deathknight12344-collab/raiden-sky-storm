@@ -1,0 +1,2966 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>雷電：蒼穹風暴 (v14.1 隱藏機鎖定修復・週一封板基底)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #050811; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #game-container {
+    position: relative; width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    background: #04070e;
+  }
+  canvas#gameCanvas {
+    display: block;
+    width: 100%; height: 100%;
+    max-width: 177.78vh; max-height: 56.25vw;
+    background: #0b162c;
+    box-shadow: 0 0 36px rgba(56, 189, 248, 0.25);
+  }
+
+  /* Overlays */
+  .overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at center, rgba(10, 20, 42, 0.90) 0%, rgba(4, 8, 18, 0.96) 100%);
+    backdrop-filter: blur(5px);
+    z-index: 20; padding: 8px 14px; text-align: center;
+    overflow-y: auto;
+  }
+  .hidden { display: none !important; }
+
+  h1 {
+    font-size: clamp(18px, 3.4vw, 32px);
+    letter-spacing: 3px;
+    background: linear-gradient(180deg, #ffffff 0%, #7dd3fc 55%, #0284c7 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 12px rgba(56, 189, 248, 0.45));
+    margin-bottom: 2px;
+  }
+  .subtitle {
+    font-size: clamp(10px, 1.4vw, 12.5px); color: #94a3b8; margin-bottom: 8px;
+  }
+
+  .section-label {
+    font-size: 10.5px; color: #38bdf8; letter-spacing: 1.5px;
+    text-transform: uppercase; margin-bottom: 5px; font-weight: bold;
+  }
+
+  .ship-group {
+    display: flex; gap: 7px; justify-content: center; margin-bottom: 8px; flex-wrap: wrap; max-width: 880px;
+  }
+  .ship-card {
+    display: flex; align-items: center; gap: 7px;
+    padding: 5px 9px; border-radius: 10px;
+    border: 2px solid rgba(148, 163, 184, 0.35);
+    background: rgba(15, 23, 42, 0.78);
+    cursor: pointer; transition: all 0.16s ease;
+    width: 170px; text-align: left; position: relative;
+  }
+  .ship-card.locked {
+    opacity: 0.52; filter: grayscale(0.65); cursor: not-allowed;
+    border-style: dashed; border-color: rgba(148, 163, 184, 0.45);
+  }
+  .ship-card.selected.emerald { border-color: #4ade80; background: rgba(34,197,94,0.22); box-shadow: 0 0 14px rgba(74,222,128,0.35); }
+  .ship-card.selected.violet  { border-color: #c084fc; background: rgba(168,85,247,0.24); box-shadow: 0 0 14px rgba(192,132,252,0.38); }
+  .ship-card.selected.seraph  { border-color: #fbbf24; background: rgba(245,158,11,0.26); box-shadow: 0 0 16px rgba(251,191,36,0.45); }
+  .lock-tag { font-size: 9.5px; color: #fca5a5; font-weight: bold; display: block; margin-top: 2px; }
+  .ship-card.selected {
+    border-color: #38bdf8;
+    background: rgba(14, 165, 233, 0.22);
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
+  }
+  .ship-card.selected.crimson {
+    border-color: #f97316;
+    background: rgba(249, 115, 22, 0.22);
+    box-shadow: 0 0 14px rgba(249, 115, 22, 0.38);
+  }
+  .ship-preview {
+    width: 56px; height: 36px; flex-shrink: 0;
+    background: rgba(2, 6, 23, 0.65); border-radius: 7px;
+  }
+  .ship-info b { display: block; font-size: 12.5px; color: #f8fafc; }
+  .ship-info small { display: block; font-size: 9.5px; color: #cbd5e1; margin-top: 1px; line-height: 1.25; }
+
+  .chip-row {
+    display: flex; gap: 5px; justify-content: center; margin-bottom: 7px; flex-wrap: wrap; max-width: 820px;
+  }
+  #start-stage-row { max-height: 82px; overflow-y: auto; padding: 2px 4px; }
+  .chip-btn {
+    border: 1.5px solid rgba(148, 163, 184, 0.4);
+    background: rgba(15, 23, 42, 0.75); color: #e2e8f0;
+    padding: 4px 9px; border-radius: 7px; font-size: 10.5px; cursor: pointer;
+    transition: all 0.14s;
+  }
+  .chip-btn.active {
+    border-color: #f59e0b; background: rgba(245, 158, 11, 0.28);
+    color: #fef3c7; font-weight: bold; box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
+  }
+  .chip-btn.stage-active {
+    border-color: #38bdf8; background: rgba(14, 165, 233, 0.32);
+    color: #e0f2fe; font-weight: bold;
+  }
+
+  .diff-group {
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 6px;
+  }
+  .btn {
+    border: 2px solid #38bdf8; background: rgba(14, 165, 233, 0.18);
+    color: #fff; padding: 7px 15px; border-radius: 10px;
+    font-size: clamp(12px, 1.7vw, 14.5px); font-weight: bold;
+    cursor: pointer; transition: transform 0.1s, background 0.2s;
+    min-width: 118px;
+  }
+  .btn:active { transform: scale(0.95); }
+  .btn-easy { border-color: #4ade80; background: rgba(34, 197, 94, 0.2); }
+  .btn-normal { border-color: #38bdf8; background: rgba(14, 165, 233, 0.26); }
+  .btn-hell { border-color: #f87171; background: rgba(239, 68, 68, 0.25); }
+  .btn small { display: block; font-size: 9.5px; font-weight: normal; color: #cbd5e1; margin-top: 2px; }
+
+  /* HUD Controls */
+  #hud-controls {
+    position: absolute; inset: 0; pointer-events: none; z-index: 10;
+  }
+  .hud-btn {
+    pointer-events: auto; position: absolute; top: 10px;
+    background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(148, 163, 184, 0.5);
+    color: #e2e8f0; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+    touch-action: manipulation;
+  }
+  #btn-mute { right: 10px; }
+  #btn-pause { right: 78px; }
+  #btn-armory { right: 132px; border-color: #38bdf8; color: #7dd3fc; font-weight: bold; }
+
+  /* Ult Button - Multi-touch Friendly */
+  #btn-ult {
+    pointer-events: auto; position: absolute; right: 16px; bottom: 16px;
+    width: 82px; height: 82px; border-radius: 50%;
+    border: 3px solid #f59e0b;
+    background: radial-gradient(circle, rgba(245,158,11,0.55) 0%, rgba(180,83,9,0.85) 100%);
+    color: #fff; font-weight: bold; font-size: 12px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.55);
+    cursor: pointer; transition: transform 0.08s, opacity 0.2s;
+    text-align: center; line-height: 1.2;
+    touch-action: manipulation;
+  }
+  #btn-ult:active { transform: scale(0.9); }
+  #btn-ult.disabled {
+    border-color: #64748b; background: rgba(30, 41, 59, 0.65);
+    box-shadow: none; opacity: 0.52;
+  }
+  #btn-ult span { font-size: 10px; color: #fde68a; margin-top: 2px; }
+
+  #btn-ult-cycle {
+    pointer-events: auto; position: absolute; right: 108px; bottom: 22px;
+    padding: 7px 11px; border-radius: 18px;
+    border: 1.5px solid #a855f7; background: rgba(88, 28, 135, 0.78);
+    color: #f3e8ff; font-size: 11px; font-weight: bold; cursor: pointer;
+    touch-action: manipulation;
+  }
+  #btn-ult-cycle:active { transform: scale(0.92); }
+
+  /* In-game Armory / Stage Test Drawer */
+  #armory-panel {
+    pointer-events: auto;
+    position: absolute; top: 44px; right: 10px;
+    width: min(460px, calc(100vw - 20px));
+    max-height: calc(100vh - 60px); overflow-y: auto;
+    background: rgba(7, 13, 28, 0.95);
+    border: 1.5px solid #38bdf8; border-radius: 12px;
+    padding: 10px 12px; z-index: 30;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.75);
+    text-align: left;
+  }
+  .armory-row { margin-bottom: 7px; }
+  .armory-row:last-child { margin-bottom: 0; }
+  .armory-title { font-size: 11px; color: #7dd3fc; font-weight: bold; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .armory-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+  .w-btn {
+    border: 1px solid rgba(148,163,184,0.45); background: rgba(30,41,59,0.85);
+    color: #e2e8f0; border-radius: 6px; padding: 3.5px 7.5px; font-size: 11px; cursor: pointer;
+  }
+  .w-btn.active { border-color: #38bdf8; background: rgba(14,165,233,0.4); color: #fff; font-weight: bold; }
+  .w-btn.p-vulcan.active { border-color: #f87171; background: rgba(239,68,68,0.4); }
+  .w-btn.p-laser.active  { border-color: #38bdf8; background: rgba(14,165,233,0.45); }
+  .w-btn.p-lightning.active { border-color: #c084fc; background: rgba(168,85,247,0.45); }
+  .w-btn.p-wave.active   { border-color: #4ade80; background: rgba(34,197,94,0.4); }
+  .w-btn.p-magma.active  { border-color: #fb923c; background: rgba(249,115,22,0.45); }
+
+  
+  /* Hangar Upgrade Overlay */
+  #screen-hangar .hangar-box {
+    width: min(640px, 96vw); background: rgba(10, 18, 36, 0.96);
+    border: 2px solid #f59e0b; border-radius: 14px; padding: 14px 16px;
+    box-shadow: 0 0 28px rgba(245, 158, 11, 0.3); text-align: left;
+  }
+  .hangar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid rgba(148,163,184,0.3); padding-bottom: 8px; }
+  .hangar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 8px; border-radius: 8px; background: rgba(30, 41, 59, 0.65); margin-bottom: 6px; }
+  .hangar-info { flex: 1; }
+  .hangar-info b { font-size: 13px; color: #f8fafc; }
+  .hangar-info small { display: block; font-size: 10.5px; color: #94a3b8; margin-top: 2px; }
+  .hangar-bar { display: flex; gap: 3px; margin-top: 4px; }
+  .hangar-pip { width: 14px; height: 5px; border-radius: 2px; background: rgba(148,163,184,0.25); }
+  .hangar-pip.filled { background: #fbbf24; box-shadow: 0 0 5px #f59e0b; }
+  .hangar-buy { min-width: 96px; padding: 6px 10px; border-radius: 8px; border: 1.5px solid #fbbf24; background: rgba(245,158,11,0.25); color: #fef3c7; font-size: 11.5px; font-weight: bold; cursor: pointer; }
+  .hangar-buy:disabled { border-color: #475569; background: rgba(30,41,59,0.5); color: #64748b; cursor: not-allowed; }
+
+  #portrait-hint {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(5, 8, 16, 0.96);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px;
+  }
+  #portrait-hint .icon { font-size: 48px; margin-bottom: 12px; }
+  @media (orientation: portrait) {
+    #portrait-hint { display: flex; }
+  }
+</style>
+</head>
+<body>
+
+<div id="portrait-hint">
+  <div class="icon">📱🔄</div>
+  <h2 style="margin-bottom:10px; color:#38bdf8;">請將手機橫放</h2>
+  <p style="color:#94a3b8; font-size:14px; line-height:1.6;">
+    本遊戲為 2D 橫向卷軸射擊遊戲<br>請開啟手機「自動旋轉」並橫向持握即可開始！
+  </p>
+  <button class="btn" style="margin-top:20px;" onclick="document.getElementById('portrait-hint').style.display='none'">仍要直立試玩</button>
+</div>
+
+<div id="game-container">
+  <canvas id="gameCanvas" width="960" height="540"></canvas>
+
+  <!-- In-game HUD Controls -->
+  <div id="hud-controls" class="hidden">
+    <button id="btn-armory" class="hud-btn">🧪 武器/選關</button>
+    <button id="btn-pause" class="hud-btn">暫停</button>
+    <button id="btn-mute" class="hud-btn">🔊 音樂</button>
+
+    <div id="armory-panel" class="hidden">
+      <div class="armory-row">
+        <div class="armory-title">
+          <span>5 種主要武器</span>
+          <span>
+            <button class="w-btn" onclick="setWeaponLv(1)">Lv1</button>
+            <button class="w-btn" onclick="setWeaponLv(3)">Lv3</button>
+            <button class="w-btn" onclick="setWeaponLv(5)">Lv5滿</button>
+          </span>
+        </div>
+        <div class="armory-grid" id="armory-primary"></div>
+      </div>
+      <div class="armory-row">
+        <div class="armory-title"><span>5 種次要武器</span></div>
+        <div class="armory-grid" id="armory-secondary"></div>
+      </div>
+      <div class="armory-row">
+        <div class="armory-title">
+          <span>3 種大絕招</span>
+          <span>
+            <button class="w-btn" style="border-color:#f59e0b;color:#fde68a;" onclick="refillUltTest()">⚡ 補滿3顆</button>
+            <button class="w-btn" style="border-color:#ef4444;color:#fca5a5;" onclick="jumpToBossTest()">💀 直衝本關魔王</button>
+          </span>
+        </div>
+        <div class="armory-grid" id="armory-ult"></div>
+      </div>
+      <div class="armory-row">
+        <div class="armory-title"><span>跳轉測試關卡 (全 20 大獨立主題場景＋魔王)</span></div>
+        <div class="armory-grid" id="armory-stages"></div>
+      </div>
+    </div>
+
+    <button id="btn-ult-cycle">切換大絕</button>
+    <button id="btn-ult">
+      <div id="ult-label">軌道核爆</div>
+      <span id="ult-count">x1 (0%)</span>
+    </button>
+  </div>
+
+  <!-- Start Screen -->
+  <div id="screen-start" class="overlay">
+    <h1>雷電：蒼穹風暴</h1>
+    <div class="subtitle">v14.1 — 3架隱藏機解鎖條件修復 × 難度平滑平衡 × 週一封板基底</div>
+    <div style="display:flex;gap:12px;align-items:center;justify-content:center;margin-bottom:6px;flex-wrap:wrap;"><span id="start-highscore" style="font-size:12px;color:#fbbf24;font-weight:bold;">🏆 歷史最高分：0</span><span id="start-coins" style="font-size:12px;color:#fde047;font-weight:bold;">🪙 金幣：0</span><button class="chip-btn active" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);" onclick="openHangar('start')">🔧 機庫改裝</button></div>
+
+    <div class="section-label">1. 選擇出擊戰機 (含 3 架難度通關解鎖隱藏機)</div>
+    <div class="ship-group" id="ship-select-group"></div>
+
+    <div class="section-label">2. 選擇出擊關卡 (每關皆有獨立背景與主題敵機)</div>
+    <div class="chip-row" id="start-stage-row"></div>
+
+    <div class="section-label">3. 選擇初始大絕招</div>
+    <div class="chip-row">
+      <button id="start-ult-nuke" class="chip-btn active" onclick="selectStartUlt('nuke')">☢ 軌道核爆</button>
+      <button id="start-ult-beam" class="chip-btn" onclick="selectStartUlt('beam')">⚡ 極光殲滅砲</button>
+      <button id="start-ult-emp" class="chip-btn" onclick="selectStartUlt('emp')">🌀 時空電磁風暴</button>
+    </div>
+
+    <div class="section-label">4. 選擇難度立即出擊</div>
+    <div class="diff-group">
+      <button class="btn btn-easy" onclick="startGame('easy')">
+        簡單模式
+        <small>6格護盾・彈速溫和・輕鬆通關</small>
+      </button>
+      <button class="btn btn-normal" onclick="startGame('normal')">
+        普通模式 (推薦)
+        <small>5格護盾・平衡彈幕・推薦</small>
+      </button>
+      <button class="btn btn-hell" onclick="startGame('hell')">
+        地獄模式
+        <small>3格護盾・高密高速彈幕</small>
+      </button>
+    </div>
+  </div>
+
+  <!-- Stage Clear / Game Over Screen -->
+  <div id="screen-end" class="overlay hidden">
+    <h1 id="end-title">STAGE 1 CLEAR!</h1>
+    <div id="end-stats" class="subtitle" style="font-size:16px; line-height:1.8; color:#e2e8f0; margin-bottom:14px;"></div>
+    <div class="diff-group" id="end-actions"></div>
+  </div>
+</div>
+
+  <!-- Hangar Upgrade Screen -->
+  <div id="screen-hangar" class="overlay hidden">
+    <div class="hangar-box">
+      <div class="hangar-header">
+        <div>
+          <h2 style="color:#fbbf24;font-size:18px;letter-spacing:1px;">🔧 戰機改裝機庫 (10段精密強化)</h2>
+          <small style="color:#94a3b8;font-size:11px;">每 350 戰鬥分數 ＝ 1 🪙金幣（階梯式高階改造，永久存檔生效）</small>
+        </div>
+        <div id="hangar-coins" style="font-size:16px;font-weight:bold;color:#fde047;">🪙 0</div>
+      </div>
+      <div id="hangar-stats-bar" style="background:rgba(15,23,42,0.85);border:1px solid #38bdf8;border-radius:8px;padding:7px 10px;margin-bottom:8px;font-size:11.5px;color:#e0f2fe;line-height:1.5;"></div>
+      <div id="hangar-list"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;">
+        <button class="btn btn-normal" id="hangar-close-btn" onclick="closeHangar()">完成改裝並返回</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/**
+ * ============================================================================
+ * 模組 1：全 8 大關卡主題設定、專屬敵機配色與武器庫
+ * ============================================================================
+ */
+const CANVAS_W = 960;
+const CANVAS_H = 540;
+
+const DIFFICULTY = {
+  easy:   { name: '簡單', maxHp: 6, bulletSpeedMul: 0.72, fireRateMul: 0.78, ultGainMul: 1.35, bossHpMul: 0.75, extraBullets: 0 },
+  normal: { name: '普通', maxHp: 5, bulletSpeedMul: 0.95, fireRateMul: 0.96, ultGainMul: 1.05, bossHpMul: 0.98, extraBullets: 0 },
+  hell:   { name: '地獄', maxHp: 3, bulletSpeedMul: 1.32, fireRateMul: 1.35, ultGainMul: 0.82, bossHpMul: 1.45, extraBullets: 2 }
+};
+
+const STAGES = [
+  {
+    id: 1, name: '雲海前線', duration: 50, theme: 'clouds', hazard: 'none',
+    palette: { top:[7,22,56], mid:[20,62,120], bot:[56,128,188], accent:'#38bdf8' },
+    enemyStyle: { body:'#64748b', dark:'#334155', trim:'#94a3b8', core:'#ff2e63' },
+    boss: { name:'無畏級天空母艦「暴風之眼・改」', style:'carrier', hp: 760, color:'#38bdf8' }
+  },
+  {
+    id: 2, name: '峽谷基地', duration: 50, theme: 'canyon', hazard: 'turrets',
+    palette: { top:[46,16,10], mid:[136,48,20], bot:[214,104,38], accent:'#fb923c' },
+    enemyStyle: { body:'#92400e', dark:'#451a03', trim:'#fbbf24', core:'#ef4444' },
+    boss: { name:'雙足裝甲砲台「鐵壁巨神」', style:'mech', hp: 920, color:'#fb923c' }
+  },
+  {
+    id: 3, name: '霓虹都會', duration: 52, theme: 'cyber', hazard: 'rear_ambush',
+    palette: { top:[8,4,24], mid:[28,10,64], bot:[72,14,98], accent:'#e879f9' },
+    enemyStyle: { body:'#1e1b4b', dark:'#09081c', trim:'#e879f9', core:'#22d3ee' },
+    boss: { name:'變形隱形戰機「幻影死神」', style:'stealth', hp: 1050, color:'#e879f9' }
+  },
+  {
+    id: 4, name: '深海平台', duration: 52, theme: 'ocean', hazard: 'sea_mines',
+    palette: { top:[3,22,38], mid:[6,68,94], bot:[14,126,148], accent:'#2dd4bf' },
+    enemyStyle: { body:'#0f766e', dark:'#115e59', trim:'#5eead4', core:'#fb7185' },
+    boss: { name:'機械巨型章魚「深淵海怪」', style:'kraken', hp: 1180, color:'#2dd4bf' }
+  },
+  {
+    id: 5, name: '熔岩工廠', duration: 54, theme: 'lava', hazard: 'lava_geyser',
+    palette: { top:[22,5,5], mid:[82,16,10], bot:[192,52,14], accent:'#f97316' },
+    enemyStyle: { body:'#3f1d1d', dark:'#1c0a0a', trim:'#f97316', core:'#fde047' },
+    boss: { name:'雙核熔爐戰車「炎獄雙子」', style:'twins', hp: 1320, color:'#ef4444' }
+  },
+  {
+    id: 6, name: '軌道電梯', duration: 54, theme: 'orbital', hazard: 'debris',
+    palette: { top:[3,8,22], mid:[14,34,74], bot:[42,84,148], accent:'#60a5fa' },
+    enemyStyle: { body:'#e2e8f0', dark:'#475569', trim:'#3b82f6', core:'#f43f5e' },
+    boss: { name:'軌道列車砲「星環守衛」', style:'train', hp: 1460, color:'#60a5fa' }
+  },
+  {
+    id: 7, name: '宇宙艦隊', duration: 56, theme: 'space', hazard: 'fleet_cross',
+    palette: { top:[2,3,12], mid:[14,10,44], bot:[30,14,68], accent:'#818cf8' },
+    enemyStyle: { body:'#312e81', dark:'#1e1b4b', trim:'#a5b4fc', core:'#f43f5e' },
+    boss: { name:'無畏級旗艦「蒼穹霸主」', style:'flagship', hp: 1620, color:'#a78bfa' }
+  },
+  {
+    id: 8, name: '異星母巢', duration: 56, theme: 'hive', hazard: 'hive_spores',
+    palette: { top:[14,4,24], mid:[46,12,62], bot:[20,66,44], accent:'#4ade80' },
+    enemyStyle: { body:'#581c87', dark:'#2e1065', trim:'#4ade80', core:'#bef264' },
+    boss: { name:'母巢主宰「虛空核心・歐米茄」', style:'omega', hp: 1750, color:'#4ade80' }
+  },
+  {
+    id: 9, name: '極地冰原', duration: 56, theme: 'glacier', hazard: 'ice_spikes',
+    palette: { top:[6,24,48], mid:[18,68,112], bot:[125,211,252], accent:'#7dd3fc' },
+    enemyStyle: { body:'#bae6fd', dark:'#0369a1', trim:'#e0f2fe', core:'#0284c7' },
+    boss: { name:'極地冰龍「霜寒利維坦」', style:'frost_dragon', hp: 1920, color:'#38bdf8' }
+  },
+  {
+    id: 10, name: '超維裂隙', duration: 58, theme: 'rift', hazard: 'warp_ambush',
+    palette: { top:[18,4,36], mid:[68,12,92], bot:[134,25,143], accent:'#f0abfc' },
+    enemyStyle: { body:'#701a75', dark:'#3b0764', trim:'#f0abfc', core:'#38bdf8' },
+    boss: { name:'次元撕裂者「虛空幻影・賽特」', style:'dimension', hp: 2100, color:'#e879f9' }
+  },
+  {
+    id: 11, name: '恆星日冕', duration: 58, theme: 'solar', hazard: 'solar_flare',
+    palette: { top:[38,8,4], mid:[138,32,10], bot:[245,158,11], accent:'#fde047' },
+    enemyStyle: { body:'#b45309', dark:'#451a03', trim:'#fef08a', core:'#ffffff' },
+    boss: { name:'太陽神機「赫利俄斯・核心」', style:'solar_god', hp: 2300, color:'#fbbf24' }
+  },
+  {
+    id: 12, name: '終焉神殿', duration: 56, theme: 'abyss_throne', hazard: 'divine_pillar',
+    palette: { top:[12,10,6], mid:[42,32,14], bot:[120,88,24], accent:'#fbbf24' },
+    enemyStyle: { body:'#27272a', dark:'#09090b', trim:'#fbbf24', core:'#ef4444' },
+    boss: { name:'神殿審判機「阿爾法・零」', style:'god_omega', hp: 2650, color:'#fbbf24' }
+  },
+  {
+    id: 13, name: '機械墳場', duration: 56, theme: 'junkyard', hazard: 'arc_storm',
+    palette: { top:[22,18,16], mid:[62,48,38], bot:[118,86,58], accent:'#d97706' },
+    enemyStyle: { body:'#78716c', dark:'#292524', trim:'#f59e0b', core:'#ef4444' },
+    boss: { name:'廢鐵巨獸「鋼鐵吞噬者」', style:'scrap_titan', hp: 2850, color:'#f59e0b' }
+  },
+  {
+    id: 14, name: '量子矩陣', duration: 56, theme: 'matrix', hazard: 'data_grid',
+    palette: { top:[2,18,12], mid:[6,52,32], bot:[12,96,58], accent:'#10b981' },
+    enemyStyle: { body:'#064e3b', dark:'#022c22', trim:'#34d399', core:'#fef08a' },
+    boss: { name:'中樞智腦「量子主宰・ZERO」', style:'quantum_core', hp: 3050, color:'#34d399' }
+  },
+  {
+    id: 15, name: '酸雨荒原', duration: 58, theme: 'toxic', hazard: 'acid_rain',
+    palette: { top:[18,26,6], mid:[54,78,14], bot:[101,148,22], accent:'#a3e635' },
+    enemyStyle: { body:'#4d7c0f', dark:'#1a2e05', trim:'#bef264', core:'#f43f5e' },
+    boss: { name:'生化巨龍「劇毒九頭蛇」', style:'hydra_mech', hp: 3300, color:'#a3e635' }
+  },
+  {
+    id: 16, name: '重力黑洞', duration: 58, theme: 'blackhole', hazard: 'gravity_well',
+    palette: { top:[4,2,10], mid:[20,6,38], bot:[52,12,78], accent:'#c084fc' },
+    enemyStyle: { body:'#1e1b4b', dark:'#020617', trim:'#c084fc', core:'#fb923c' },
+    boss: { name:'視界吞噬者「暗星・克羅諾斯」', style:'blackhole_lord', hp: 3550, color:'#c084fc' }
+  },
+  {
+    id: 17, name: '緋紅星雲', duration: 58, theme: 'crimson_nebula', hazard: 'supernova_wave',
+    palette: { top:[32,4,10], mid:[96,12,28], bot:[172,22,48], accent:'#fb7185' },
+    enemyStyle: { body:'#881337', dark:'#4c0519', trim:'#fda4af', core:'#fde047' },
+    boss: { name:'紅蓮戰神「緋紅女武神」', style:'valkyrie_boss', hp: 3800, color:'#fb7185' }
+  },
+  {
+    id: 18, name: '時間齒輪', duration: 60, theme: 'clockwork', hazard: 'gear_blades',
+    palette: { top:[24,18,8], mid:[76,56,22], bot:[152,114,42], accent:'#fcd34d' },
+    enemyStyle: { body:'#92400e', dark:'#451a03', trim:'#fcd34d', core:'#38bdf8' },
+    boss: { name:'時光守衛「永恆鐘擺・泰坦」', style:'clock_titan', hp: 4100, color:'#fcd34d' }
+  },
+  {
+    id: 19, name: '虛空邊境', duration: 60, theme: 'void_edge', hazard: 'void_beam',
+    palette: { top:[8,8,14], mid:[28,24,42], bot:[64,58,88], accent:'#e2e8f0' },
+    enemyStyle: { body:'#0f172a', dark:'#020617', trim:'#f8fafc', core:'#f43f5e' },
+    boss: { name:'雙生虛空王「混沌與秩序」', style:'void_twins', hp: 4450, color:'#f8fafc' }
+  },
+  {
+    id: 20, name: '創世星海', duration: 62, theme: 'genesis', hazard: 'genesis_judgment',
+    palette: { top:[4,10,32], mid:[32,20,86], bot:[124,58,237], accent:'#fde047' },
+    enemyStyle: { body:'#f8fafc', dark:'#312e81', trim:'#fde047', core:'#38bdf8' },
+    boss: { name:'萬象終極神「創世機皇・歐米茄改」', style:'genesis_emperor', hp: 5000, color:'#fde047' }
+  }
+];
+
+const PRIMARY_WEAPONS = {
+  vulcan:    { id:'vulcan',    name:'火神散彈', short:'紅・散彈', color:'#ef4444' },
+  laser:     { id:'laser',     name:'電漿雷射', short:'藍・雷射', color:'#38bdf8' },
+  lightning: { id:'lightning', name:'脈衝電弧', short:'紫・電弧', color:'#c084fc' },
+  wave:      { id:'wave',      name:'重裝波動砲', short:'綠・波動', color:'#4ade80' },
+  magma:     { id:'magma',     name:'爆裂火球', short:'橘・火球', color:'#fb923c' }
+};
+const PRIMARY_ORDER = ['vulcan', 'laser', 'lightning', 'wave', 'magma'];
+
+const SECONDARY_WEAPONS = {
+  homing:       { id:'homing',       name:'追蹤飛彈', short:'追蹤彈', color:'#38bdf8' },
+  nuke_missile: { id:'nuke_missile', name:'核能重彈', short:'核重彈', color:'#fbbf24' },
+  orbit:        { id:'orbit',        name:'護衛浮游砲', short:'浮游砲(擋彈)', color:'#4ade80' },
+  diagonal:     { id:'diagonal',     name:'上下斜射砲', short:'斜射砲', color:'#c084fc' },
+  rear:         { id:'rear',         name:'後方尾砲', short:'後方尾砲', color:'#f472b6' }
+};
+const SECONDARY_ORDER = ['homing', 'nuke_missile', 'orbit', 'diagonal', 'rear'];
+
+const ULTIMATES = {
+  nuke: { id:'nuke', name:'軌道核爆', color:'#f59e0b' },
+  beam: { id:'beam', name:'極光殲滅砲', color:'#38bdf8' },
+  emp:  { id:'emp',  name:'時空電磁風暴', color:'#c084fc' }
+};
+const ULT_ORDER = ['nuke', 'beam', 'emp'];
+
+const SHIPS = {
+  valkyrie: { id:'valkyrie', name:'蒼穹幻影', cls:'',        unlockDiff:null,     primary:'vulcan',    secondary:'homing',       desc:'高機動・極小核心・擦彈充能+30%' },
+  crimson:  { id:'crimson',  name:'赤紅獵隼', cls:'crimson', unlockDiff:null,     primary:'laser',     secondary:'orbit',        desc:'重裝・護盾+1・大絕對王+20%' },
+  emerald:  { id:'emerald',  name:'翠綠幽靈', cls:'emerald', unlockDiff:'easy',   primary:'wave',      secondary:'diagonal',     desc:'幽靈・主武射速+18%・12%相位閃避', lockMsg:'🔒 簡單難度全破(S20)解鎖' },
+  violet:   { id:'violet',   name:'紫電雷神', cls:'violet',  unlockDiff:'normal', primary:'lightning', secondary:'rear',         desc:'雷神・充能+40%・開局2顆大絕', lockMsg:'🔒 普通難度全破(S20)解鎖' },
+  seraph:   { id:'seraph',   name:'黃金女武神', cls:'seraph', unlockDiff:'hell',   primary:'magma',     secondary:'nuke_missile', desc:'神機・全傷+25%・護盾+2・過關FEVER', lockMsg:'🔒 地獄難度全破(S20)解鎖' }
+};
+const SHIP_ORDER = ['valkyrie', 'crimson', 'emerald', 'violet', 'seraph'];
+
+let selectedShip = 'valkyrie';
+let selectedStartUlt = 'nuke';
+let selectedStartStage = 1;
+
+function isShipUnlocked(id) {
+  const s = SHIPS[id];
+  if (!s || !s.unlockDiff) return true;
+  return !!(SaveSys.data.clearedDiffs && SaveSys.data.clearedDiffs[s.unlockDiff]);
+}
+function selectShip(type) {
+  if (!isShipUnlocked(type)) return;
+  selectedShip = type;
+  renderShipSelectUI();
+}
+
+function selectStartUlt(ultId) {
+  selectedStartUlt = ultId;
+  ULT_ORDER.forEach(id => { document.getElementById('start-ult-' + id).classList.toggle('active', id === ultId); });
+}
+const UPGRADE_DEFS = [
+  { id:'hp',  name:'裝甲強化 (血量)',   maxLv:10, desc: lv => `護盾上限 +${Math.floor(lv/2)} (每2級+1格，Lv.10共+5格)` },
+  { id:'def', name:'力場防禦 (格擋)',   maxLv:10, desc: lv => `受傷格擋率 ${lv*3}% ｜ 無敵時間 +${(lv*0.1).toFixed(1)}s` },
+  { id:'atk', name:'武器出力 (攻擊)',   maxLv:10, desc: lv => `主武/次武全傷害 +${lv*6}%` },
+  { id:'spd', name:'推進引擎 (速度)',   maxLv:10, desc: lv => `移動速度 +${lv*4}% ｜ 擦彈判定範圍 +${lv*2}px` },
+  { id:'ult', name:'反應爐心 (充能)',   maxLv:10, desc: lv => `大絕充能 +${lv*8}% ｜ 大絕傷害 +${lv*5}%` }
+];
+// 10段階梯式費用，避免過快改滿
+const UPGRADE_COSTS = [180, 400, 750, 1300, 2100, 3300, 5000, 7500, 11000, 16000];
+
+const SaveSys = {
+  key: 'raiden_sky_storm_save_v2',
+  data: { highScore: 0, coins: 0, stageRanks: {}, clearedDiffs: { easy:false, normal:false, hell:false }, lockResetV14: true, upgrades: { hp:0, def:0, atk:0, spd:0, ult:0 } },
+  load() {
+    try {
+      const raw = localStorage.getItem(this.key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          this.data.highScore = Number(parsed.highScore) || 0;
+          this.data.coins = Number(parsed.coins) || 0;
+          this.data.stageRanks = parsed.stageRanks || {};
+          this.data.upgrades = Object.assign({ hp:0, def:0, atk:0, spd:0, ult:0 }, parsed.upgrades || {});
+          if (!parsed.lockResetV14) {
+            this.data.clearedDiffs = { easy:false, normal:false, hell:false };
+            this.data.lockResetV14 = true;
+            this.save();
+          } else {
+            this.data.clearedDiffs = Object.assign({ easy:false, normal:false, hell:false }, parsed.clearedDiffs || {});
+          }
+        }
+      }
+    } catch (e) {}
+  },
+  save() { try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch (e) {} },
+  recordScore(score) { if (score > this.data.highScore) { this.data.highScore = score; this.save(); } },
+  addCoins(c) { if (c > 0) { this.data.coins += c; this.save(); } },
+  recordRank(stageId, rank) {
+    const order = { S: 4, A: 3, B: 2, C: 1 };
+    const cur = this.data.stageRanks[stageId];
+    if (!cur || (order[rank] || 0) > (order[cur] || 0)) { this.data.stageRanks[stageId] = rank; this.save(); }
+  },
+  markDiffCleared(diffKey) { if (!this.data.clearedDiffs[diffKey]) { this.data.clearedDiffs[diffKey] = true; this.save(); return true; } return false; },
+  getUpg(id) { return this.data.upgrades[id] || 0; }
+};
+SaveSys.load();
+
+let hangarReturnScreen = 'start';
+function openHangar(fromScreen) {
+  hangarReturnScreen = fromScreen;
+  document.getElementById('screen-start').classList.add('hidden');
+  document.getElementById('screen-end').classList.add('hidden');
+  document.getElementById('screen-hangar').classList.remove('hidden');
+  renderHangarUI();
+}
+function closeHangar() {
+  document.getElementById('screen-hangar').classList.add('hidden');
+  if (hangarReturnScreen === 'end') {
+    const ec = document.getElementById('end-coins-val');
+    if (ec) ec.textContent = SaveSys.data.coins.toLocaleString();
+    document.getElementById('screen-end').classList.remove('hidden');
+  } else {
+    renderStartStageButtons();
+    document.getElementById('screen-start').classList.remove('hidden');
+  }
+}
+function buyUpgrade(id) {
+  const lv = SaveSys.getUpg(id);
+  if (lv >= 10) return;
+  const cost = UPGRADE_COSTS[lv];
+  if (SaveSys.data.coins < cost) return;
+  SaveSys.data.coins -= cost;
+  SaveSys.data.upgrades[id] = lv + 1;
+  SaveSys.save();
+  AudioSys.init(); AudioSys.powerup();
+  renderHangarUI();
+}
+function renderHangarUI() {
+  document.getElementById('hangar-coins').textContent = `🪙 ${SaveSys.data.coins.toLocaleString()}`;
+  const sCfg = SHIPS[selectedShip] || SHIPS.valkyrie;
+  const bonusHp = selectedShip === 'seraph' ? 2 : (selectedShip === 'crimson' ? 1 : 0);
+  const totalHp = (DIFFICULTY[state.diffKey] || DIFFICULTY.normal).maxHp + bonusHp + Math.floor(SaveSys.getUpg('hp') / 2);
+  const totalAtk = Math.round(getAtkMul() * 100);
+  const totalDef = SaveSys.getUpg('def') * 3 + (selectedShip === 'emerald' ? 12 : 0);
+  const totalSpd = Math.round((1 + SaveSys.getUpg('spd') * 0.04) * 100);
+  const totalUlt = Math.round((1 + SaveSys.getUpg('ult') * 0.08) * (selectedShip === 'violet' ? 1.4 : 1.0) * 100);
+  const sb = document.getElementById('hangar-stats-bar');
+  if (sb) {
+    sb.innerHTML = `<b style="color:#fbbf24;">當前戰機【${sCfg.name}】實戰總戰力：</b>` +
+      `護盾 <b>${totalHp}格</b> ｜ 攻擊 <b>${totalAtk}%</b> ｜ 格擋閃避 <b>${totalDef}%</b> ｜ 移速 <b>${totalSpd}%</b> ｜ 充能 <b>${totalUlt}%</b>`;
+  }
+  document.getElementById('hangar-list').innerHTML = UPGRADE_DEFS.map(u => {
+    const lv = SaveSys.getUpg(u.id);
+    const isMax = lv >= u.maxLv;
+    const cost = isMax ? 0 : UPGRADE_COSTS[lv];
+    const canBuy = !isMax && SaveSys.data.coins >= cost;
+    const pips = Array.from({length: 10}, (_, i) => `<div class="hangar-pip ${i < lv ? 'filled' : ''}"></div>`).join('');
+    return `<div class="hangar-row">
+      <div class="hangar-info">
+        <b>${u.name} <span style="color:#fbbf24;">Lv.${lv}/10</span></b>
+        <small>${u.desc(lv)}</small>
+        <div class="hangar-bar">${pips}</div>
+      </div>
+      <button class="hangar-buy" ${canBuy ? '' : 'disabled'} onclick="buyUpgrade('${u.id}')">${isMax ? '已達滿級' : `🪙 ${cost}`}</button>
+    </div>`;
+  }).join('');
+}
+
+function renderStartStageButtons() {
+  const hsEl = document.getElementById('start-highscore');
+  if (hsEl) hsEl.textContent = `🏆 歷史最高分：${SaveSys.data.highScore.toLocaleString()}`;
+  const cEl = document.getElementById('start-coins');
+  if (cEl) cEl.textContent = `🪙 金幣：${SaveSys.data.coins.toLocaleString()}`;
+  const rankColors = { S: '#fbbf24', A: '#38bdf8', B: '#4ade80', C: '#94a3b8' };
+  document.getElementById('start-stage-row').innerHTML = STAGES.map(s => {
+    const rk = SaveSys.data.stageRanks[s.id];
+    const badge = rk ? ` <b style="color:${rankColors[rk]}">[${rk}]</b>` : '';
+    return `<button id="start-st-${s.id}" class="chip-btn ${s.id===selectedStartStage?'stage-active':''}" onclick="selectStartStage(${s.id})">S${s.id} ${s.name}${badge}</button>`;
+  }).join('');
+}
+function selectStartStage(stId) {
+  selectedStartStage = stId;
+  STAGES.forEach(s => { const el = document.getElementById('start-st-' + s.id); if (el) el.classList.toggle('stage-active', s.id === stId); });
+}
+renderStartStageButtons();
+
+/**
+ * ============================================================================
+ * 模組 2：Web Audio API 街機音效 + 雙曲目高節奏 BGM
+ * ============================================================================
+ */
+const AudioSys = {
+  ctx: null, muted: false, bgmTimer: null, bgmStep: 0, bgmMode: 'normal', noiseBuffer: null,
+  init() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
+        const len = this.ctx.sampleRate * 0.5;
+        this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+  },
+  playTone(freq, endFreq, duration, type = 'square', vol = 0.08, timeOffset = 0) {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime + timeOffset;
+    const osc = this.ctx.createOscillator(), gain = this.ctx.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    gain.gain.setValueAtTime(vol, now); gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain); gain.connect(this.ctx.destination); osc.start(now); osc.stop(now + duration);
+  },
+  playNoise(duration, vol = 0.08, highpass = 1000) {
+    if (this.muted || !this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = highpass;
+    const gain = this.ctx.createGain(); gain.gain.setValueAtTime(vol, now); gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    src.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination); src.start(now); src.stop(now + duration);
+  },
+  startBgm(mode = 'normal') {
+    this.init(); this.stopBgm(); this.bgmMode = mode; this.bgmStep = 0;
+    const bpm = mode === 'boss' ? 168 : (146 + (state.stageIdx % 3) * 4);
+    const stepMs = (60 / bpm / 4) * 1000;
+    const normalBass = [73.4,73.4,146.8,73.4,73.4,73.4,146.8,110.0,58.3,58.3,116.5,58.3,65.4,65.4,130.8,98.0,73.4,73.4,146.8,73.4,87.3,87.3,174.6,87.3,65.4,65.4,130.8,65.4,55.0,55.0,110.0,130.8];
+    const normalLead = [293.7,0,349.2,0,440.0,0,392.0,349.2,329.6,0,293.7,0,261.6,0,329.6,0,293.7,0,349.2,440.0,523.3,0,440.0,0,392.0,349.2,329.6,293.7,329.6,0,220.0,0];
+    const bossBass = [82.4,82.4,164.8,82.4,82.4,164.8,82.4,98.0,77.8,77.8,155.6,77.8,73.4,73.4,146.8,110.0];
+    const bossLead = [329.6,392.0,493.9,329.6,523.3,493.9,392.0,329.6,311.1,370.0,493.9,311.1,587.3,523.3,493.9,440.0];
+    this.bgmTimer = setInterval(() => {
+      if (this.muted || !this.ctx || !state.running || state.paused) return;
+      const isBoss = this.bgmMode === 'boss', step = this.bgmStep;
+      const bFreq = (isBoss ? bossBass : normalBass)[step % (isBoss ? 16 : 32)];
+      this.playTone(bFreq, bFreq*0.98, 0.085, 'sawtooth', isBoss ? 0.072 : 0.056);
+      const lFreq = (isBoss ? bossLead : normalLead)[step % (isBoss ? 16 : 32)];
+      if (lFreq > 0) this.playTone(lFreq, lFreq, isBoss ? 0.08 : 0.11, 'square', isBoss ? 0.042 : 0.035);
+      const beat16 = step % 16;
+      if (beat16 % 4 === 0 || (isBoss && (beat16 === 2 || beat16 === 10 || beat16 === 14))) this.playTone(135, 38, 0.09, 'sine', 0.13);
+      if (beat16 === 4 || beat16 === 12) { this.playNoise(0.08, 0.07, 1200); this.playTone(210, 110, 0.06, 'triangle', 0.055); }
+      if (beat16 % 2 === 0) this.playNoise(0.025, 0.025, 6000);
+      this.bgmStep++;
+    }, stepMs);
+  },
+  stopBgm() { if (this.bgmTimer) { clearInterval(this.bgmTimer); this.bgmTimer = null; } },
+  shoot() { this.playTone(720, 240, 0.05, 'triangle', 0.03); },
+  laser() { this.playTone(1040, 680, 0.07, 'sine', 0.032); },
+  zap() { this.playTone(1320, 480, 0.07, 'sawtooth', 0.028); },
+  wave() { this.playTone(380, 760, 0.09, 'sine', 0.035); },
+  magma() { this.playTone(220, 90, 0.11, 'sawtooth', 0.045); },
+  missile() { this.playTone(320, 660, 0.09, 'sawtooth', 0.026); },
+  shieldBlock() { this.playTone(900, 1400, 0.05, 'sine', 0.045); },
+  laserWarn() { this.playTone(980, 1420, 0.18, 'sine', 0.065); },
+  bossLaser() { this.playNoise(0.7, 0.16, 300); this.playTone(420, 90, 0.7, 'sawtooth', 0.14); },
+  hit() { this.playTone(190, 95, 0.045, 'square', 0.04); },
+  powerup() { this.playTone(523, 880, 0.1, 'sine', 0.1); this.playTone(880, 1318, 0.15, 'sine', 0.1, 0.08); },
+  explosion(big = false) { this.playNoise(big?0.35:0.15, big?0.14:0.08, big?200:500); this.playTone(big?130:180, 28, big?0.38:0.16, 'sawtooth', big?0.12:0.07); },
+  nuke() { this.playNoise(0.8, 0.2, 120); this.playTone(240, 22, 0.85, 'sawtooth', 0.2); },
+  graze() { this.playTone(1680, 2250, 0.035, 'sine', 0.032); },
+  emp() { this.playTone(1200, 140, 0.7, 'sine', 0.18); this.playTone(880, 220, 0.6, 'triangle', 0.14, 0.08); }
+};
+
+/**
+ * ============================================================================
+ * 模組 3：物件池 (Object Pooling)
+ * ============================================================================
+ */
+class ObjectPool {
+  constructor(factory, initialSize = 60) {
+    this.factory = factory; this.items = [];
+    for (let i = 0; i < initialSize; i++) { const obj = factory(); obj.active = false; this.items.push(obj); }
+  }
+  spawn(initFn) {
+    let obj = this.items.find(i => !i.active);
+    if (!obj) { obj = this.factory(); this.items.push(obj); }
+    obj.active = true; initFn(obj); return obj;
+  }
+  forEachActive(fn) { for (let i = 0; i < this.items.length; i++) { if (this.items[i].active) fn(this.items[i]); } }
+  clear() { for (let i = 0; i < this.items.length; i++) this.items[i].active = false; }
+}
+
+/**
+ * ============================================================================
+ * 模組 4：遊戲實體池、主題背景素材與核心狀態
+ * ============================================================================
+ */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const pBullets = new ObjectPool(() => ({ x:0, y:0, vx:0, vy:0, dmg:1, type:'vulcan', r:5, life:0, pierce:false, hitIds:null, aoe:0, burn:0, pierceDef:0, color:'#38bdf8' }), 300);
+const eBullets = new ObjectPool(() => ({ x:0, y:0, vx:0, vy:0, r:6, color:'#ff2e63', shape:'orb', rot:0, grazed:false, waveAmp:0, waveFreq:0, baseVy:0, age:0, splitTimer:0 }), 440);
+const enemies  = new ObjectPool(() => ({ id:0, x:0, y:0, vx:0, vy:0, hp:1, maxHp:1, w:36, h:28, type:'scout', sizeClass:'small', t:0, shootCd:0, hitFlash:0, aimTimer:0, aimY:0, dashed:false, burnTimer:0, burnStacks:0, shockTimer:0 }), 90);
+const items    = new ObjectPool(() => ({ x:0, y:0, vx:-38, vy:0, type:'W', subIdx:0, cycleTimer:0, t:0 }), 60);
+const particles= new ObjectPool(() => ({ x:0, y:0, vx:0, vy:0, r:3, color:'#fff', life:0, maxLife:0.5 }), 260);
+const shockwaves = new ObjectPool(() => ({ x:0, y:0, r:5, maxR:80, color:'#fb923c', life:0.25, maxLife:0.25 }), 30);
+const floatTexts = new ObjectPool(() => ({ x:0, y:0, vy:-45, text:'', color:'#fff', life:0.65, maxLife:0.65 }), 40);
+const hazards  = new ObjectPool(() => ({ x:0, y:0, vx:0, vy:0, w:36, h:36, type:'mine', timer:0, phase:'warn', hp:1, maxHp:1, hitFlash:0, t:0 }), 28);
+
+let enemyUid = 1;
+let lightningArcs = [];
+
+// 多樣化主題背景元素
+const stars = Array.from({ length: 65 }, () => ({ x: Math.random()*CANVAS_W, y: Math.random()*CANVAS_H, r: 0.7+Math.random()*1.8, speed: 12+Math.random()*32, twinkle: Math.random()*Math.PI*2 }));
+const structures = Array.from({ length: 12 }, (_, i) => ({
+  x: i * 115, w: 68 + Math.random()*65, h: 90 + Math.random()*160,
+  topH: 48 + Math.random()*68, speed: 42, neon: ['#e879f9','#38bdf8','#f43f5e','#facc15'][i%4],
+  seed: i * 1.7
+}));
+const clouds = Array.from({ length: 22 }, (_, i) => {
+  const layer = i % 3;
+  return { layer, x: Math.random()*(CANVAS_W+200), y: layer===0?55+Math.random()*220:(layer===1?180+Math.random()*250:340+Math.random()*180), w: (layer===0?110:layer===1?160:220)+Math.random()*110, h: (layer===0?28:layer===1?42:58)+Math.random()*22, speed: layer===0?35:(layer===1?75:145) };
+});
+const embers = Array.from({ length: 32 }, () => ({ x: Math.random()*CANVAS_W, y: Math.random()*CANVAS_H, r: 1.5+Math.random()*3, vx: -40-Math.random()*60, vy: -30-Math.random()*55 }));
+const windLines = Array.from({ length: 16 }, () => ({ x: Math.random()*CANVAS_W, y: Math.random()*CANVAS_H, len: 45+Math.random()*95, speed: 420+Math.random()*260 }));
+
+let state = {
+  running: false, paused: false,
+  diffKey: 'normal', diff: DIFFICULTY.normal,
+  stageIdx: 0,
+  time: 0, stageElapsed: 0, score: 0, stageScoreStart: 0,
+  wave: 1, waveTimer: 0, hazardCd: 3.0,
+  skyPhase: 0, lightningAlpha: 0,
+  shake: 0, warningTimer: 0, bannerMsg: '', bannerTimer: 0,
+  combo: 0, comboTimer: 0, grazeCount: 0, stageGrazeCount: 0, stageTookDamage: false, grazeFlash: 0, feverTimer: 0, floatCd: 0,
+  scheduledEvents: [],
+  ultActive: null, boss: null,
+  player: {
+    x: 140, y: CANVAS_H / 2, prevY: CANVAS_H / 2, bank: 0,
+    hp: 4, maxHp: 4, invuln: 0,
+    primary: 'vulcan', weaponLv: 1,
+    secondary: 'homing',
+    ultType: 'nuke', ultStocks: 1, maxUltStocks: 3, ultCharge: 0,
+    shootCd: 0, subCd: 0, orbitAngle: 0
+  }
+};
+
+function currentStage() { return STAGES[state.stageIdx] || STAGES[0]; }
+function getComboMul() { return (1 + Math.min(3.0, Math.floor(state.combo / 5) * 0.25)) * (state.feverTimer > 0 ? 1.5 : 1.0); }
+function getAtkMul() { return (1 + SaveSys.getUpg('atk') * 0.06) * (selectedShip === 'seraph' ? 1.25 : 1.0); }
+function getUltDmgMul() { return (selectedShip === 'crimson' ? 1.2 : 1.0) * (1 + SaveSys.getUpg('ult') * 0.05); }
+function addScore(pts) {
+  state.score += Math.round(pts * getComboMul());
+  SaveSys.recordScore(state.score);
+}
+function scheduleEvent(delay, fn) { state.scheduledEvents.push({ t: delay, fn }); }
+function autoPauseGame() {
+  touchId = null; mouseDown = false;
+  if (state.running && !state.paused) {
+    state.paused = true;
+    const btn = document.getElementById('btn-pause');
+    if (btn) btn.textContent = '繼續';
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) autoPauseGame(); });
+window.addEventListener('blur', autoPauseGame);
+
+/**
+ * ============================================================================
+ * 模組 5：武器/選關抽屜與「多點觸控修復」輸入控制
+ * ============================================================================
+ */
+function buildArmoryUI() {
+  document.getElementById('armory-primary').innerHTML = PRIMARY_ORDER.map(id => `<button class="w-btn p-${id}" id="ab-p-${id}" onclick="setPrimaryTest('${id}')">${PRIMARY_WEAPONS[id].short}</button>`).join('');
+  document.getElementById('armory-secondary').innerHTML = SECONDARY_ORDER.map(id => `<button class="w-btn" id="ab-s-${id}" onclick="setSecondaryTest('${id}')">${SECONDARY_WEAPONS[id].short}</button>`).join('');
+  document.getElementById('armory-ult').innerHTML = ULT_ORDER.map(id => `<button class="w-btn" id="ab-u-${id}" onclick="setUltTest('${id}')">${ULTIMATES[id].name}</button>`).join('');
+  document.getElementById('armory-stages').innerHTML = STAGES.map(s => `<button class="w-btn" id="ab-st-${s.id}" onclick="jumpToStageTest(${s.id - 1})">S${s.id} ${s.name}</button>`).join('');
+}
+buildArmoryUI();
+
+function syncArmoryUI() {
+  const p = state.player;
+  PRIMARY_ORDER.forEach(id => { const el = document.getElementById('ab-p-'+id); if (el) el.classList.toggle('active', p.primary === id); });
+  SECONDARY_ORDER.forEach(id => { const el = document.getElementById('ab-s-'+id); if (el) el.classList.toggle('active', p.secondary === id); });
+  ULT_ORDER.forEach(id => { const el = document.getElementById('ab-u-'+id); if (el) el.classList.toggle('active', p.ultType === id); });
+  STAGES.forEach(s => { const el = document.getElementById('ab-st-'+s.id); if (el) el.classList.toggle('active', state.stageIdx === s.id - 1); });
+  updateUltBtn();
+}
+
+function setPrimaryTest(id) { state.player.primary = id; showBanner(`切換主武：${PRIMARY_WEAPONS[id].name} Lv.${state.player.weaponLv}`); syncArmoryUI(); }
+function setSecondaryTest(id) { state.player.secondary = id; showBanner(`切換次武：${SECONDARY_WEAPONS[id].name}`); syncArmoryUI(); }
+function setUltTest(id) { state.player.ultType = id; showBanner(`切換大絕：${ULTIMATES[id].name}`); syncArmoryUI(); }
+function setWeaponLv(lv) { state.player.weaponLv = lv; showBanner(`主武等級設定為 Lv.${lv}`); syncArmoryUI(); }
+function refillUltTest() { state.player.ultStocks = state.player.maxUltStocks; state.player.ultCharge = 0; AudioSys.powerup(); syncArmoryUI(); }
+function jumpToStageTest(idx) { document.getElementById('armory-panel').classList.add('hidden'); loadStage(idx, true); }
+function jumpToBossTest() {
+  if (state.boss) return;
+  enemies.clear(); eBullets.clear(); hazards.clear(); state.scheduledEvents = [];
+  state.stageElapsed = currentStage().duration;
+  state.wave = 5; state.warningTimer = 1.6;
+  document.getElementById('armory-panel').classList.add('hidden');
+  AudioSys.playTone(440, 220, 0.35, 'sawtooth', 0.14);
+}
+function showBanner(text) { state.bannerMsg = text; state.bannerTimer = 2.0; }
+
+const keys = {};
+window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space' && state.running && !state.paused) triggerUlt(); });
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+let touchId = null, lastTouchX = 0, lastTouchY = 0;
+function getCanvasScale() { const rect = canvas.getBoundingClientRect(); return { sx: CANVAS_W / rect.width, sy: CANVAS_H / rect.height }; }
+
+canvas.addEventListener('touchstart', e => {
+  if (!state.running || state.paused) return;
+  e.preventDefault(); AudioSys.init();
+  if (touchId === null && e.changedTouches.length > 0) {
+    const t = e.changedTouches[0]; touchId = t.identifier; lastTouchX = t.clientX; lastTouchY = t.clientY;
+  }
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  if (!state.running || state.paused || touchId === null) return;
+  e.preventDefault();
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i];
+    if (t.identifier === touchId) {
+      const { sx, sy } = getCanvasScale();
+      const sens = (selectedShip === 'valkyrie' ? 1.22 : 1.12) * (1 + SaveSys.getUpg('spd') * 0.025);
+      state.player.x = Math.max(28, Math.min(CANVAS_W - 40, state.player.x + (t.clientX - lastTouchX) * sx * sens));
+      state.player.y = Math.max(26, Math.min(CANVAS_H - 26, state.player.y + (t.clientY - lastTouchY) * sy * sens));
+      lastTouchX = t.clientX; lastTouchY = t.clientY;
+    }
+  }
+}, { passive: false });
+canvas.addEventListener('touchend', e => {
+  for (let i = 0; i < e.changedTouches.length; i++) { if (e.changedTouches[i].identifier === touchId) touchId = null; }
+});
+canvas.addEventListener('touchcancel', () => { touchId = null; });
+
+let mouseDown = false;
+canvas.addEventListener('mousedown', e => { if (!state.running || state.paused) return; AudioSys.init(); mouseDown = true; lastTouchX = e.clientX; lastTouchY = e.clientY; });
+window.addEventListener('mousemove', e => {
+  if (!mouseDown || !state.running || state.paused) return;
+  const { sx, sy } = getCanvasScale();
+  state.player.x = Math.max(28, Math.min(CANVAS_W - 40, state.player.x + (e.clientX - lastTouchX) * sx));
+  state.player.y = Math.max(26, Math.min(CANVAS_H - 26, state.player.y + (e.clientY - lastTouchY) * sy));
+  lastTouchX = e.clientX; lastTouchY = e.clientY;
+});
+window.addEventListener('mouseup', () => { mouseDown = false; });
+
+// --- 多點觸控專用按鈕綁定 (解決左手拖曳戰機時，右手點大絕招無反應的問題) ---
+function bindInstantButton(id, handler) {
+  const el = document.getElementById(id);
+  let lastFire = 0;
+  const fire = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const now = performance.now();
+    if (now - lastFire < 180) return; // 防連點重複觸發
+    lastFire = now;
+    AudioSys.init();
+    handler(el);
+  };
+  el.addEventListener('touchstart', fire, { passive: false });
+  el.addEventListener('mousedown', fire);
+}
+
+bindInstantButton('btn-ult', () => { if (state.running && !state.paused) triggerUlt(); });
+bindInstantButton('btn-ult-cycle', () => {
+  if (!state.running) return;
+  const idx = (ULT_ORDER.indexOf(state.player.ultType) + 1) % ULT_ORDER.length;
+  setUltTest(ULT_ORDER[idx]);
+});
+bindInstantButton('btn-armory', () => {
+  document.getElementById('armory-panel').classList.toggle('hidden');
+  syncArmoryUI();
+});
+bindInstantButton('btn-mute', (el) => {
+  AudioSys.muted = !AudioSys.muted;
+  el.textContent = AudioSys.muted ? '🔇 靜音' : '🔊 音樂';
+});
+bindInstantButton('btn-pause', (el) => {
+  state.paused = !state.paused;
+  el.textContent = state.paused ? '繼續' : '暫停';
+});
+
+/**
+ * ============================================================================
+ * 模組 6：5 主武 × 5 次武 × 3 大絕招
+ * ============================================================================
+ */
+function spawnExplosion(x, y, count = 12, color = '#ff9800', speed = 180) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2, s = (0.3 + Math.random() * 0.7) * speed;
+    particles.spawn(p => { p.x=x; p.y=y; p.vx=Math.cos(a)*s; p.vy=Math.sin(a)*s; p.r=2+Math.random()*4; p.color=color; p.life=0.22+Math.random()*0.32; p.maxLife=p.life; });
+  }
+}
+function spawnFloatText(x, y, text, color = '#fff') {
+  floatTexts.spawn(ft => { ft.x = x + (Math.random()-0.5)*16; ft.y = y - 10; ft.vy = -48; ft.text = text; ft.color = color; ft.life = 0.65; ft.maxLife = 0.65; });
+}
+function spawnShockwave(x, y, maxR, color) {
+  shockwaves.spawn(sw => { sw.x=x; sw.y=y; sw.r=8; sw.maxR=maxR; sw.color=color; sw.life=0.25; sw.maxLife=0.25; });
+}
+
+function applyDamageToEnemy(e, dmg, burn = 0, shock = 0) {
+  e.hp -= dmg * getAtkMul(); e.hitFlash = 0.08;
+  if (burn > 0) { e.burnTimer = Math.max(e.burnTimer, burn); e.burnStacks = Math.min(4, (e.burnStacks || 0) + 1); }
+  if (shock > 0) e.shockTimer = Math.max(e.shockTimer || 0, shock);
+  if (e.hp <= 0 && e.active) {
+    e.active = false;
+    const isMed = e.sizeClass === 'medium';
+    AudioSys.explosion(isMed);
+    spawnExplosion(e.x, e.y, e.type === 'bomber' ? 26 : (isMed ? 16 : 9), '#f97316', isMed ? 210 : 160);
+    if (e.type === 'bomber' || e.type === 'carrier_mid') state.shake = 7;
+    state.combo++; state.comboTimer = selectedShip === 'violet' ? 5.0 : 3.2;
+    if (state.combo > 0 && state.combo % 25 === 0) {
+      state.feverTimer = 6.0;
+      AudioSys.powerup();
+      showBanner('🔥 FEVER OVERDRIVE！6秒火力加速＋分數 1.5x！');
+    }
+    addScore(e.type === 'bomber' ? 850 : (isMed ? 450 : 150));
+    addUltCharge(e.type === 'bomber' ? 24 : (isMed ? 15 : 6));
+
+    if (e.type === 'supply') {
+      items.spawn(it => { it.x=e.x; it.y=e.y; it.vx=-38; it.vy=0; it.type='W'; it.subIdx=PRIMARY_ORDER.indexOf(state.player.primary); it.cycleTimer=3.6; it.t=0; });
+    } else if (e.type === 'bomber') {
+      items.spawn(it => { it.x=e.x; it.y=e.y; it.vx=-38; it.vy=0; it.type='S'; it.subIdx=(SECONDARY_ORDER.indexOf(state.player.secondary)+1)%SECONDARY_ORDER.length; it.cycleTimer=3.6; it.t=0; });
+    } else if (e.type === 'carrier_mid') {
+      items.spawn(it => { it.x=e.x; it.y=e.y; it.vx=-48; it.vy=0; it.type=state.player.hp<state.player.maxHp?'H':'B'; it.subIdx=0; it.cycleTimer=0; it.t=0; });
+    } else if (Math.random() < 0.12) {
+      const r = Math.random(), dType = (state.player.hp < state.player.maxHp && r < 0.3) ? 'H' : (r < 0.68 ? 'W' : 'B');
+      items.spawn(it => { it.x=e.x; it.y=e.y; it.vx=dType==='W'?-38:-50; it.vy=0; it.type=dType; it.subIdx=Math.floor(Math.random()*5); it.cycleTimer=3.6; it.t=0; });
+    }
+  } else AudioSys.hit();
+}
+
+function applyDamageToBoss(dmg, isUlt = false, pierceDef = 0) {
+  if (!state.boss || state.boss.dying) return;
+  // 魔王防禦減傷系統（電漿雷射可無視 35% 裝甲防禦！）
+  const baseDef = Math.min(0.42, state.boss.armorDef + (state.boss.berserk ? 0.05 : 0));
+  const defRate = Math.max(0, baseDef * (1 - pierceDef));
+  const atkScale = isUlt ? 1.0 : getAtkMul();
+  const realDmg = Math.max(0.35, dmg * atkScale * (1 - defRate));
+  if (state.boss.shield > 0) {
+    state.boss.shield = Math.max(0, state.boss.shield - realDmg);
+    state.boss.hitFlash = 0.05; AudioSys.shieldBlock(); return;
+  }
+  state.boss.hp -= realDmg; state.boss.hitFlash = 0.06; AudioSys.hit();
+}
+
+function firePrimaryWeapon() {
+  const p = state.player, lv = p.weaponLv;
+  if (p.primary === 'vulcan') {
+    // 1. 紅・火神散彈：【廣角壓制＋近距貼臉暴擊 +45%】
+    const anglesMap = {
+      1:[-0.08,0,0.08], 2:[-0.16,-0.08,0,0.08,0.16], 3:[-0.22,-0.14,-0.07,0,0.07,0.14,0.22],
+      4:[-0.28,-0.21,-0.14,-0.07,0,0.07,0.14,0.21,0.28], 5:[-0.35,-0.28,-0.21,-0.14,-0.07,0,0.07,0.14,0.21,0.28,0.35]
+    };
+    const spd = 860 + lv * 22;
+    for (const ang of anglesMap[lv]) pBullets.spawn(b => {
+      b.x=p.x+24; b.y=p.y; b.vx=Math.cos(ang)*spd; b.vy=Math.sin(ang)*spd;
+      b.dmg=1.35+lv*0.14; b.type='vulcan'; b.r=5; b.life=1.8;
+      b.pierce=false; b.hitIds=null; b.aoe=0; b.burn=0; b.pierceDef=0; b.color='#38bdf8';
+    });
+    AudioSys.shoot(); return [0.16, 0.14, 0.122, 0.105, 0.088][lv - 1];
+  }
+  if (p.primary === 'laser') {
+    // 2. 藍・電漿雷射：【高傷貫穿＋無視魔王 35% 裝甲防禦！】
+    const offsets = lv===1 ? [0] : (lv<=3 ? [-7, 7] : (lv===4 ? [-10, 0, 10] : [-12, -4, 4, 12]));
+    const beamDmg = 1.45 + lv * 0.28;
+    const beamR = 4.2 + lv * 0.35;
+    for (const oy of offsets) pBullets.spawn(b => {
+      b.x=p.x+26; b.y=p.y+oy; b.vx=1180; b.vy=0; b.dmg=beamDmg; b.type='laser'; b.r=beamR; b.life=1.2;
+      b.pierce=true; b.hitIds=new Set(); b.aoe=0; b.burn=0; b.pierceDef=0.35; b.color='#38bdf8';
+    });
+    AudioSys.laser(); return [0.175, 0.155, 0.138, 0.12, 0.102][lv - 1];
+  }
+  if (p.primary === 'lightning') {
+    // 3. 紫・脈衝電弧：【全屏自動連鎖＋感電麻痺減速 25%】
+    const maxTargets = 2 + lv, candidates = [];
+    enemies.forEachActive(e => { if (e.x > p.x-120 && e.x < CANVAS_W+20) candidates.push({ ref:e, isBoss:false, d:Math.hypot(e.x-p.x, e.y-p.y) }); });
+    if (state.boss && !state.boss.dying) candidates.push({ ref:state.boss, isBoss:true, d:Math.hypot(state.boss.x-p.x, state.boss.y-p.y) });
+    candidates.sort((a,b) => a.d - b.d);
+    let prevX = p.x+24, prevY = p.y;
+    const picked = candidates.slice(0, maxTargets);
+    if (picked.length > 0) {
+      const dmg = 2.6 + lv * 0.72;
+      for (const t of picked) {
+        lightningArcs.push({ x1:prevX, y1:prevY, x2:t.ref.x, y2:t.ref.y, life:0.13 });
+        spawnExplosion(t.ref.x, t.ref.y, 3, '#c084fc', 110);
+        if (t.isBoss) applyDamageToBoss(dmg * 1.2, false, 0.1);
+        else applyDamageToEnemy(t.ref, dmg, 0, 1.8); // 附加 1.8 秒感電減速
+        prevX = t.ref.x; prevY = t.ref.y;
+      }
+    } else lightningArcs.push({ x1:p.x+24, y1:p.y, x2:p.x+220, y2:p.y+(Math.random()-0.5)*70, life:0.1 });
+    AudioSys.zap(); return [0.21, 0.185, 0.16, 0.138, 0.112][lv - 1];
+  }
+  if (p.primary === 'wave') {
+    // 4. 綠・重裝波動砲：【超寬穿透月牙波＋震碎小型敵方子彈（攻防一體）！】
+    const count = lv >= 4 ? 2 : 1;
+    for (let i=0; i<count; i++) {
+      const oy = count === 2 ? (i===0?-20:20) : 0;
+      pBullets.spawn(b => {
+        b.x=p.x+26; b.y=p.y+oy; b.vx=700+lv*25; b.vy=0; b.dmg=2.9+lv*0.82; b.type='wave'; b.r=20+lv*6; b.life=1.8;
+        b.pierce=true; b.hitIds=new Set(); b.aoe=0; b.burn=0; b.pierceDef=0.15; b.color='#4ade80';
+      });
+    }
+    AudioSys.wave(); return [0.27, 0.24, 0.21, 0.175, 0.145][lv - 1];
+  }
+  if (p.primary === 'magma') {
+    // 5. 橘・爆裂火球：【大範圍衝擊波 AoE ＋ 4層可疊加高傷燃燒！】
+    const angles = lv===1?[0]:(lv===2?[-0.08,0.08]:(lv===3?[-0.14,0,0.14]:[-0.2,-0.07,0.07,0.2]));
+    for (const ang of angles) pBullets.spawn(b => {
+      b.x=p.x+22; b.y=p.y; b.vx=Math.cos(ang)*(530+lv*20); b.vy=Math.sin(ang)*(530+lv*20);
+      b.dmg=3.4+lv*0.78; b.type='magma'; b.r=9+lv; b.life=2.2;
+      b.pierce=false; b.hitIds=null; b.aoe=70+lv*14; b.burn=3.2; b.pierceDef=0; b.color='#fb923c';
+    });
+    AudioSys.magma(); return [0.33, 0.29, 0.25, 0.21, 0.175][lv - 1];
+  }
+  return 0.15;
+}
+
+function fireSecondaryWeapon() {
+  const p = state.player, lv = p.weaponLv;
+  if (p.secondary === 'homing') {
+    [-17, 17].forEach(oy => pBullets.spawn(b => { b.x=p.x+6; b.y=p.y+oy; b.vx=240; b.vy=oy*3.2; b.dmg=2.4+lv*0.3; b.type='missile'; b.r=6; b.life=3.0; b.pierce=false; b.hitIds=null; b.aoe=0; b.burn=0; b.pierceDef=0; b.color='#38bdf8'; }));
+    AudioSys.missile(); return 0.75;
+  }
+  if (p.secondary === 'nuke_missile') {
+    pBullets.spawn(b => { b.x=p.x+18; b.y=p.y; b.vx=360; b.vy=0; b.dmg=6.5+lv*1.4; b.type='nuke_m'; b.r=9; b.life=3.0; b.pierce=false; b.hitIds=null; b.aoe=115; b.burn=0; b.pierceDef=0; b.color='#fbbf24'; });
+    AudioSys.magma(); return 1.2;
+  }
+  if (p.secondary === 'orbit') {
+    for (const pod of getOrbitPodPositions()) pBullets.spawn(b => { b.x=pod.x+10; b.y=pod.y; b.vx=840; b.vy=0; b.dmg=1.2; b.type='pod_shot'; b.r=4; b.life=1.5; b.pierce=false; b.hitIds=null; b.aoe=0; b.burn=0; b.pierceDef=0; b.color='#4ade80'; });
+    return 0.3;
+  }
+  if (p.secondary === 'diagonal') {
+    [-0.78, 0.78].forEach(ang => pBullets.spawn(b => { b.x=p.x+8; b.y=p.y; b.vx=Math.cos(ang)*760; b.vy=Math.sin(ang)*760; b.dmg=2.2+lv*0.35; b.type='diag'; b.r=5; b.life=1.6; b.pierce=false; b.hitIds=null; b.aoe=0; b.burn=0; b.pierceDef=0; b.color='#c084fc'; }));
+    return 0.3;
+  }
+  if (p.secondary === 'rear') {
+    let rearTarget = null, minD = 999999;
+    enemies.forEachActive(e => { if (e.x < p.x+40) { const d=(e.x-p.x)**2+(e.y-p.y)**2; if(d<minD){minD=d; rearTarget=e;} } });
+    const baseAng = rearTarget ? Math.atan2(rearTarget.y-p.y, rearTarget.x-p.x) : Math.PI;
+    [-0.18, 0, 0.18].forEach(da => pBullets.spawn(b => { b.x=p.x-18; b.y=p.y; b.vx=Math.cos(baseAng+da)*720; b.vy=Math.sin(baseAng+da)*720; b.dmg=2.0+lv*0.3; b.type='rear'; b.r=5; b.life=1.4; b.pierce=false; b.hitIds=null; b.aoe=0; b.burn=0; b.pierceDef=0; b.color='#f472b6'; }));
+    return 0.36;
+  }
+  return 0.6;
+}
+
+function getOrbitPodPositions() {
+  const p = state.player, count = p.weaponLv >= 4 ? 4 : (p.weaponLv >= 2 ? 3 : 2), res = [];
+  for (let i=0; i<count; i++) { const a = p.orbitAngle + (Math.PI*2/count)*i; res.push({ x:p.x+Math.cos(a)*46, y:p.y+Math.sin(a)*46 }); }
+  return res;
+}
+
+function addUltCharge(amount) {
+  const p = state.player;
+  if (p.ultStocks >= p.maxUltStocks) { p.ultCharge = 0; return; }
+  p.ultCharge += amount * state.diff.ultGainMul * (1 + SaveSys.getUpg('ult') * 0.08) * (selectedShip === 'violet' ? 1.4 : 1.0);
+  while (p.ultCharge >= 100 && p.ultStocks < p.maxUltStocks) { p.ultCharge -= 100; p.ultStocks++; AudioSys.powerup(); }
+  if (p.ultStocks >= p.maxUltStocks) p.ultCharge = 0;
+  updateUltBtn();
+}
+
+function triggerUlt() {
+  const p = state.player;
+  if (p.ultStocks <= 0 || state.ultActive) return;
+  p.ultStocks--; updateUltBtn();
+  if (p.ultType === 'nuke') {
+    p.invuln = Math.max(p.invuln, 1.8);
+    state.ultActive = { type:'nuke', x:Math.min(CANVAS_W-140, p.x+220), y:p.y, r:10, maxR:820, delay:0.35, exploded:false };
+    AudioSys.nuke();
+  } else if (p.ultType === 'beam') {
+    p.invuln = Math.max(p.invuln, 3.2);
+    state.ultActive = { type:'beam', timer:3.0, maxTimer:3.0, tickCd:0 };
+    AudioSys.nuke();
+  } else if (p.ultType === 'emp') {
+    p.invuln = Math.max(p.invuln, 2.2);
+    state.ultActive = { type:'emp', timer:1.0, maxTimer:1.0, r:10, maxR:1100 };
+    state.shake = 14; AudioSys.emp();
+    eBullets.forEachActive(b => { items.spawn(it => { it.x=b.x; it.y=b.y; it.vx=0; it.vy=0; it.type='C'; it.subIdx=0; it.t=0; }); b.active=false; });
+    enemies.forEachActive(e => {
+      spawnExplosion(e.x, e.y, 10, '#c084fc', 180);
+      items.spawn(it => { it.x=e.x; it.y=e.y; it.vx=0; it.vy=0; it.type='C'; it.subIdx=0; it.t=0; });
+      addScore(e.sizeClass==='medium'?500:180); e.active=false;
+    });
+    hazards.clear();
+    if (state.boss && !state.boss.dying) {
+      const ultMul = getUltDmgMul();
+      state.boss.shield = 0; state.boss.hp -= Math.round(state.boss.maxHp * 0.09 * ultMul);
+      state.boss.stunTimer = 2.2; state.boss.hitFlash = 0.35;
+    }
+  }
+}
+
+function updateUltBtn() {
+  const p = state.player, u = ULTIMATES[p.ultType], btn = document.getElementById('btn-ult');
+  document.getElementById('ult-label').textContent = u.name;
+  document.getElementById('ult-count').textContent = p.ultStocks >= p.maxUltStocks ? `x${p.ultStocks} (MAX)` : `x${p.ultStocks} (${Math.floor(p.ultCharge)}%)`;
+  btn.style.borderColor = p.ultStocks > 0 ? u.color : '#64748b';
+  btn.classList.toggle('disabled', p.ultStocks <= 0);
+}
+
+/**
+ * ============================================================================
+ * 模組 7：敵機生成、環境威脅與 8 隻專屬魔王
+ * ============================================================================
+ */
+function spawnEnemy(type, y, extraVx = 0, fromLeft = false) {
+  const stScale = 1 + state.stageIdx * 0.09;
+  enemies.spawn(e => {
+    e.id = enemyUid++; e.x = fromLeft ? -40 : CANVAS_W + 52; e.y = y; e.type = type;
+    e.t = 0; e.hitFlash = 0; e.aimTimer = 0; e.aimY = y; e.dashed = false; e.burnTimer = 0; e.burnStacks = 0; e.shockTimer = 0;
+    if (type === 'scout') { e.sizeClass='small'; e.w=34; e.h=24; e.hp=Math.round(3*stScale); e.maxHp=e.hp; e.vx=fromLeft?220:(-210+extraVx); e.vy=0; e.shootCd=1.25; }
+    else if (type === 'interceptor') { e.sizeClass='small'; e.w=38; e.h=26; e.hp=Math.round(5*stScale); e.maxHp=e.hp; e.vx=fromLeft?260:(-285+extraVx); e.vy=0; e.shootCd=0.95; }
+    else if (type === 'kamikaze') { e.sizeClass='small'; e.w=32; e.h=22; e.hp=Math.round(4*stScale); e.maxHp=e.hp; e.vx=-150; e.vy=0; e.shootCd=99; }
+    else if (type === 'spinner') { e.sizeClass='small'; e.w=34; e.h=34; e.hp=Math.round(6*stScale); e.maxHp=e.hp; e.vx=-145; e.vy=0; e.shootCd=1.15; }
+    else if (type === 'drone') { e.sizeClass='small'; e.w=26; e.h=20; e.hp=Math.round(4*stScale); e.maxHp=e.hp; e.vx=-175; e.vy=0; e.shootCd=1.4; }
+    else if (type === 'gunship') { e.sizeClass='medium'; e.w=56; e.h=40; e.hp=Math.round(16*stScale); e.maxHp=e.hp; e.vx=-105; e.vy=0; e.shootCd=1.1; }
+    else if (type === 'sniper') { e.sizeClass='medium'; e.w=50; e.h=34; e.hp=Math.round(14*stScale); e.maxHp=e.hp; e.vx=-150; e.vy=0; e.shootCd=1.35; }
+    else if (type === 'carrier_mid') { e.sizeClass='medium'; e.w=72; e.h=46; e.hp=Math.round(32*stScale); e.maxHp=e.hp; e.vx=-90; e.vy=0; e.shootCd=1.8; }
+    else if (type === 'bomber') { e.sizeClass='medium'; e.w=82; e.h=56; e.hp=Math.round(42*stScale); e.maxHp=e.hp; e.vx=-68; e.vy=0; e.shootCd=1.6; }
+    else if (type === 'supply') { e.sizeClass='special'; e.w=48; e.h=32; e.hp=10; e.maxHp=10; e.vx=-125; e.vy=0; e.shootCd=99; }
+  });
+}
+
+function spawnBoss() {
+  const st = currentStage(), bCfg = st.boss;
+  // 4 條獨立血條＋平滑裝甲防禦力 (Stage 1: 12% 減傷 → Stage 20: 36% 減傷)
+  const barHp = Math.round(bCfg.hp * state.diff.bossHpMul * 0.36);
+  const armorDef = Math.min(0.36, 0.12 + state.stageIdx * 0.013);
+  const hasShield = (bCfg.style === 'flagship' || bCfg.style === 'god_omega' || bCfg.style === 'genesis_emperor' || bCfg.style === 'quantum_core');
+  state.boss = {
+    name: bCfg.name, style: bCfg.style, color: bCfg.color,
+    x: CANVAS_W + 180, y: CANVAS_H / 2, targetX: CANVAS_W - 195,
+    w: 210, h: 170,
+    hp: barHp, maxHp: barHp, barsLeft: 4, totalBars: 4, armorDef: armorDef, berserk: false,
+    shield: hasShield ? Math.round(barHp * 0.28) : 0,
+    maxShield: hasShield ? Math.round(barHp * 0.28) : 0,
+    shieldCd: 9.0, t: 0, phase: 1, carIdx: 0, altToggle: 0,
+    fanCd: 1.25, turretCd: 1.9, droneCd: 3.9, spiralCd: 2.1, spiralAngle: 0,
+    laserState: 'idle', laserTimer: 0, laserCd: 4.2,
+    hitFlash: 0, stunTimer: 0, dying: false, dieTimer: 0
+  };
+  AudioSys.startBgm('boss');
+}
+
+function updateStageHazards(dt) {
+  const st = currentStage();
+  if (st.hazard === 'none') return;
+  state.hazardCd -= dt;
+  if (state.hazardCd <= 0) {
+    if (st.hazard === 'rear_ambush' && !state.boss) {
+      spawnEnemy('interceptor', 70 + Math.random()*(CANVAS_H-140), 0, true); state.hazardCd = 5.5;
+    } else if (st.hazard === 'sea_mines') {
+      hazards.spawn(h => { h.x=260+Math.random()*580; h.y=CANVAS_H+20; h.vx=-65; h.vy=-190; h.w=26; h.h=26; h.type='mine'; h.timer=4; h.phase='active'; });
+      state.hazardCd = 2.6;
+    } else if (st.hazard === 'lava_geyser') {
+      hazards.spawn(h => { h.x=180+Math.random()*540; h.y=CANVAS_H; h.vx=0; h.vy=0; h.w=54; h.h=340; h.type='lava'; h.timer=1.1; h.phase='warn'; });
+      AudioSys.laserWarn(); state.hazardCd = 4.8;
+    } else if (st.hazard === 'debris') {
+      hazards.spawn(h => { h.x=220+Math.random()*700; h.y=-25; h.vx=-220; h.vy=260; h.w=28; h.h=28; h.type='debris'; h.timer=4; h.phase='active'; });
+      state.hazardCd = 1.7;
+    } else if (st.hazard === 'turrets' && !state.boss) {
+      spawnEnemy('sniper', Math.random()<0.5 ? 42 : CANVAS_H-42); state.hazardCd = 4.8;
+    } else if (st.hazard === 'fleet_cross') {
+      // Stage 7 宇宙艦隊：背景友敵艦隊橫向交叉雷射掃射（先出紅線預警 1.05s 再發射）
+      hazards.spawn(h => {
+        h.x = 0; h.y = 75 + Math.random()*(CANVAS_H - 150);
+        h.vx = 0; h.vy = 0; h.w = CANVAS_W; h.h = 34;
+        h.type = 'cross_laser'; h.timer = 1.05; h.phase = 'warn'; h.hp = 999; h.maxHp = 999; h.t = 0;
+      });
+      AudioSys.laserWarn(); state.hazardCd = 4.5;
+    } else if (st.hazard === 'hive_spores') {
+      hazards.spawn(h => {
+        h.x = CANVAS_W + 24; h.y = 70 + Math.random()*(CANVAS_H - 140);
+        h.vx = -95; h.vy = 0; h.w = 34; h.h = 34;
+        h.type = 'spore'; h.timer = 5.4; h.phase = 'active'; h.hp = 7; h.maxHp = 7; h.hitFlash = 0; h.t = 0;
+      });
+      state.hazardCd = 2.8;
+    } else if (st.hazard === 'ice_spikes') {
+      // Stage 9 極地冰原：高速冰錐斜向墜落
+      hazards.spawn(h => { h.x = 240 + Math.random()*680; h.y = -24; h.vx = -250; h.vy = 290; h.w = 24; h.h = 36; h.type = 'ice'; h.timer = 4; h.phase = 'active'; });
+      state.hazardCd = 1.45;
+    } else if (st.hazard === 'warp_ambush' && !state.boss) {
+      // Stage 10 超維裂隙：左側蟲洞奇襲
+      spawnEnemy('kamikaze', 65 + Math.random()*(CANVAS_H - 130));
+      spawnEnemy('interceptor', 65 + Math.random()*(CANVAS_H - 130), 0, true);
+      state.hazardCd = 4.6;
+    } else if (st.hazard === 'solar_flare') {
+      // Stage 11 恆星日冕：底部日珥噴發
+      hazards.spawn(h => { h.x = 160 + Math.random()*580; h.y = CANVAS_H; h.vx = 0; h.vy = 0; h.w = 64; h.h = 380; h.type = 'lava'; h.timer = 1.0; h.phase = 'warn'; });
+      AudioSys.laserWarn(); state.hazardCd = 4.0;
+    } else if (st.hazard === 'divine_pillar' || st.hazard === 'void_beam' || st.hazard === 'genesis_judgment') {
+      // Stage 12 / 19 / 20：橫向審判／虛空光柱
+      hazards.spawn(h => { h.x = 0; h.y = 65 + Math.random()*(CANVAS_H - 130); h.vx = 0; h.vy = 0; h.w = CANVAS_W; h.h = 38; h.type = 'cross_laser'; h.timer = 0.92; h.phase = 'warn'; h.hp = 999; h.maxHp = 999; h.t = 0; });
+      if (st.hazard === 'genesis_judgment') {
+        hazards.spawn(h => { h.x = 200 + Math.random()*650; h.y = -24; h.vx = -260; h.vy = 290; h.w = 26; h.h = 26; h.type = 'debris'; h.timer = 4; h.phase = 'active'; });
+      }
+      AudioSys.laserWarn(); state.hazardCd = st.hazard === 'genesis_judgment' ? 3.2 : 3.7;
+    } else if (st.hazard === 'arc_storm' || st.hazard === 'supernova_wave') {
+      // Stage 13 / 17：底部電弧／超新星能量柱噴發
+      hazards.spawn(h => { h.x = 150 + Math.random()*620; h.y = CANVAS_H; h.vx = 0; h.vy = 0; h.w = 66; h.h = 390; h.type = 'lava'; h.timer = 0.95; h.phase = 'warn'; });
+      AudioSys.laserWarn(); state.hazardCd = 3.6;
+    } else if (st.hazard === 'data_grid' || st.hazard === 'acid_rain') {
+      // Stage 14 / 15：發光資料節點／腐蝕酸孢（可打爆，漏掉會爆 8 向彈幕）
+      hazards.spawn(h => { h.x = CANVAS_W + 24; h.y = 65 + Math.random()*(CANVAS_H - 130); h.vx = -105; h.vy = 0; h.w = 34; h.h = 34; h.type = 'spore'; h.timer = 5.0; h.phase = 'active'; h.hp = 9; h.maxHp = 9; h.hitFlash = 0; h.t = 0; });
+      state.hazardCd = 2.4;
+    } else if (st.hazard === 'gravity_well' || st.hazard === 'gear_blades') {
+      // Stage 16 / 18：高速旋轉黑洞隕石／黃金飛輪鋸片
+      hazards.spawn(h => { h.x = 240 + Math.random()*680; h.y = -24; h.vx = -260; h.vy = 280; h.w = 28; h.h = 28; h.type = 'gear'; h.timer = 4; h.phase = 'active'; h.t = 0; });
+      state.hazardCd = 1.35;
+    } else state.hazardCd = 3.5;
+  }
+}
+
+let waveSubTimer = 0, midEventDone = false;
+function updateCurrentStage(dt) {
+  if (state.boss) return;
+  const st = currentStage(), dur = st.duration, wLen = dur / 4;
+  state.stageElapsed = Math.min(dur, state.stageElapsed + dt);
+  state.waveTimer += dt; waveSubTimer -= dt;
+  const pace = Math.max(0.68, 1 - state.stageIdx * 0.04);
+
+  if (state.wave === 1) {
+    if (waveSubTimer <= 0) {
+      const baseY = 90 + Math.random()*(CANVAS_H-180);
+      for (let i=0;i<3;i++) scheduleEvent(i*0.2, ()=>{ if(state.running && !state.boss) spawnEnemy('scout', Math.max(50, Math.min(CANVAS_H-50, baseY+(i-1)*44))); });
+      if (Math.random() < 0.55) spawnEnemy('interceptor', 70 + Math.random()*(CANVAS_H-140));
+      if (state.waveTimer > 5 && Math.random() < 0.55) spawnEnemy('spinner', 90 + Math.random()*(CANVAS_H-180));
+      waveSubTimer = 2.25 * pace;
+    }
+    if (state.waveTimer >= wLen) { spawnEnemy('supply', CANVAS_H*0.38); state.wave=2; state.waveTimer=0; waveSubTimer=0.8; midEventDone=false; }
+  } else if (state.wave === 2) {
+    if (waveSubTimer <= 0) {
+      spawnEnemy('gunship', 95 + Math.random()*(CANVAS_H-190));
+      spawnEnemy('sniper', 75 + Math.random()*(CANVAS_H-150));
+      if (Math.random() < 0.65) spawnEnemy('kamikaze', 65 + Math.random()*(CANVAS_H-130));
+      waveSubTimer = 2.55 * pace;
+    }
+    if (!midEventDone && state.waveTimer > wLen*0.5) { midEventDone=true; spawnEnemy('carrier_mid', CANVAS_H*0.35); }
+    if (state.waveTimer >= wLen) { spawnEnemy('supply', CANVAS_H*0.65); state.wave=3; state.waveTimer=0; waveSubTimer=1.0; midEventDone=false; }
+  } else if (state.wave === 3) {
+    if (!midEventDone && state.waveTimer > 1.5) { midEventDone=true; spawnEnemy('bomber', CANVAS_H*0.5); }
+    if (waveSubTimer <= 0) {
+      spawnEnemy('spinner', 80 + Math.random()*(CANVAS_H-160));
+      spawnEnemy('interceptor', 65 + Math.random()*(CANVAS_H-130));
+      if (Math.random() < 0.55) spawnEnemy('gunship', 100 + Math.random()*(CANVAS_H-200));
+      if (Math.random() < 0.5) spawnEnemy('kamikaze', 70 + Math.random()*(CANVAS_H-140));
+      waveSubTimer = 2.35 * pace;
+    }
+    if (state.waveTimer >= wLen) { spawnEnemy('supply', CANVAS_H*0.5); state.wave=4; state.waveTimer=0; waveSubTimer=0.8; midEventDone=false; }
+  } else if (state.wave === 4) {
+    if (!midEventDone && state.waveTimer > 2.2) { midEventDone=true; spawnEnemy('carrier_mid', CANVAS_H*0.28); spawnEnemy('bomber', CANVAS_H*0.72); }
+    if (waveSubTimer <= 0) {
+      spawnEnemy('sniper', 70 + Math.random()*(CANVAS_H-140));
+      spawnEnemy('kamikaze', 60 + Math.random()*(CANVAS_H-120));
+      spawnEnemy('scout', 80 + Math.random()*(CANVAS_H-160), -60);
+      waveSubTimer = 2.3 * pace;
+    }
+    if (state.waveTimer >= wLen) {
+      state.wave=5; state.warningTimer=2.8;
+      AudioSys.playTone(440, 220, 0.35, 'sawtooth', 0.14);
+      scheduleEvent(0.55, ()=>{ if(state.running) AudioSys.playTone(440, 220, 0.35, 'sawtooth', 0.14); });
+    }
+  } else if (state.wave === 5) {
+    state.warningTimer -= dt;
+    if (state.warningTimer <= 0) spawnBoss();
+  }
+}
+
+/**
+ * ============================================================================
+ * 模組 8：主迴圈更新邏輯
+ * ============================================================================
+ */
+function update(dt) {
+  if (!state.running || state.paused) return;
+  state.time += dt;
+  if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
+  if (state.bannerTimer > 0) state.bannerTimer -= dt;
+  if (state.grazeFlash > 0) state.grazeFlash -= dt;
+  if (state.floatCd > 0) state.floatCd -= dt;
+  if (state.combo > 0) {
+    state.comboTimer -= dt;
+    if (state.comboTimer <= 0) state.combo = 0;
+  }
+  // 執行遊戲內排程事件（取代 setTimeout，暫停或切關不殘留）
+  for (let i = state.scheduledEvents.length - 1; i >= 0; i--) {
+    state.scheduledEvents[i].t -= dt;
+    if (state.scheduledEvents[i].t <= 0) {
+      const ev = state.scheduledEvents.splice(i, 1)[0];
+      ev.fn();
+    }
+  }
+
+  const targetSky = state.boss || state.wave === 5 ? 1 : 0;
+  state.skyPhase += (targetSky - state.skyPhase) * Math.min(1, dt * 0.8);
+  if (state.skyPhase > 0.7 && Math.random() < 0.007) state.lightningAlpha = 0.28;
+  if (state.lightningAlpha > 0) state.lightningAlpha = Math.max(0, state.lightningAlpha - dt * 1.8);
+
+  const p = state.player;
+  if (p.invuln > 0) p.invuln -= dt;
+  p.orbitAngle += dt * 3.6;
+
+  const kSpd = 380 * (1 + SaveSys.getUpg('spd') * 0.04);
+  if (keys['ArrowLeft'] || keys['KeyA'])  p.x -= kSpd * dt;
+  if (keys['ArrowRight'] || keys['KeyD']) p.x += kSpd * dt;
+  if (keys['ArrowUp'] || keys['KeyW'])    p.y -= kSpd * dt;
+  if (keys['ArrowDown'] || keys['KeyS'])  p.y += kSpd * dt;
+  p.x = Math.max(28, Math.min(CANVAS_W - 40, p.x));
+  p.y = Math.max(26, Math.min(CANVAS_H - 26, p.y));
+
+  const vyEst = (p.y - p.prevY) / Math.max(0.001, dt);
+  p.bank += (Math.max(-1, Math.min(1, vyEst / 260)) - p.bank) * Math.min(1, dt * 12);
+  p.prevY = p.y;
+
+  if (state.feverTimer > 0) state.feverTimer -= dt;
+  const feverMul = (state.feverTimer > 0 ? 1.32 : 1.0) * (selectedShip === 'emerald' ? 1.18 : 1.0);
+  p.shootCd -= dt * feverMul; if (p.shootCd <= 0) p.shootCd = firePrimaryWeapon();
+  p.subCd -= dt;   if (p.subCd <= 0) p.subCd = fireSecondaryWeapon();
+
+  for (let i = lightningArcs.length - 1; i >= 0; i--) { lightningArcs[i].life -= dt; if (lightningArcs[i].life <= 0) lightningArcs.splice(i, 1); }
+
+  for (const s of stars) { s.x -= s.speed * dt; if (s.x < 0) { s.x = CANVAS_W; s.y = Math.random()*CANVAS_H; } }
+  for (const st of structures) { st.x -= st.speed * dt; if (st.x + st.w < -20) st.x = CANVAS_W + 40; }
+  for (const c of clouds) { c.x -= c.speed * dt; if (c.x + c.w < -40) c.x = CANVAS_W + 40; }
+  for (const em of embers) { em.x += em.vx * dt; em.y += em.vy * dt; if (em.y < -10 || em.x < -10) { em.x = Math.random()*(CANVAS_W+120); em.y = CANVAS_H + 10; } }
+  for (const w of windLines) { w.x -= w.speed * dt; if (w.x + w.len < 0) { w.x = CANVAS_W + Math.random()*120; w.y = Math.random()*CANVAS_H; } }
+
+  updateCurrentStage(dt);
+  updateStageHazards(dt);
+
+  hazards.forEachActive(h => {
+    h.t += dt;
+    if (h.hitFlash > 0) h.hitFlash -= dt;
+    if (h.type === 'lava') {
+      h.timer -= dt;
+      if (h.phase === 'warn' && h.timer <= 0) { h.phase = 'erupt'; h.timer = 1.25; state.shake = 6; AudioSys.bossLaser(); }
+      else if (h.phase === 'erupt') {
+        if (p.invuln <= 0 && Math.abs(p.x - h.x) < h.w * 0.45 && p.y > CANVAS_H - h.h) damagePlayer();
+        if (h.timer <= 0) h.active = false;
+      }
+    } else if (h.type === 'cross_laser') {
+      h.timer -= dt;
+      if (h.phase === 'warn' && h.timer <= 0) { h.phase = 'fire'; h.timer = 0.95; state.shake = 5; AudioSys.bossLaser(); }
+      else if (h.phase === 'fire') {
+        if (p.invuln <= 0 && Math.abs(p.y - h.y) < h.h * 0.48) damagePlayer();
+        if (h.timer <= 0) h.active = false;
+      }
+    } else if (h.type === 'spore') {
+      h.x += h.vx * dt;
+      h.y += Math.sin(h.t * 3.5) * 45 * dt;
+      h.timer -= dt;
+      if (h.timer <= 0 || h.x < 95) {
+        // 未打爆：爆裂成 8 向毒彈幕
+        h.active = false;
+        spawnExplosion(h.x, h.y, 12, '#4ade80', 160);
+        AudioSys.explosion(false);
+        const spd = 195 * state.diff.bulletSpeedMul;
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 / 8) * i;
+          eBullets.spawn(b => { b.x=h.x; b.y=h.y; b.vx=Math.cos(a)*spd; b.vy=Math.sin(a)*spd; b.r=5.5; b.color='#4ade80'; b.shape='orb'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+        }
+        return;
+      }
+      if (p.invuln <= 0 && Math.hypot(h.x - p.x, h.y - p.y) < 20) { h.active = false; damagePlayer(); spawnExplosion(h.x, h.y, 12, '#4ade80', 160); }
+    } else {
+      h.x += h.vx * dt; h.y += h.vy * dt;
+      if (h.type === 'mine') h.vy += 120 * dt;
+      if (h.x < -50 || h.y > CANVAS_H + 60 || h.y < -60) { h.active = false; return; }
+      if (p.invuln <= 0 && Math.hypot(h.x - p.x, h.y - p.y) < 18) { h.active = false; damagePlayer(); spawnExplosion(h.x, h.y, 12, '#f97316', 160); }
+    }
+  });
+
+  if (state.ultActive) {
+    const u = state.ultActive;
+    if (u.type === 'nuke') {
+      if (u.delay > 0) u.delay = Math.max(0, u.delay - dt);
+      if (u.delay <= 0) {
+        if (!u.exploded) {
+          u.exploded = true; state.shake = 18; eBullets.clear(); hazards.clear();
+          enemies.forEachActive(e => { spawnExplosion(e.x, e.y, e.sizeClass==='medium'?20:12, '#fbbf24', 220); addScore(e.sizeClass==='medium'?500:150); e.active = false; });
+          if (state.boss && !state.boss.dying) { state.boss.shield = 0; applyDamageToBoss(115 * getUltDmgMul(), true); state.boss.hitFlash = 0.28; }
+        }
+        u.r += 1600 * dt;
+        if (u.r >= u.maxR) state.ultActive = null;
+      }
+    } else if (u.type === 'beam') {
+      u.timer -= dt; state.shake = 6;
+      const beamHalfH = 85;
+      eBullets.forEachActive(b => { if (b.x > p.x && Math.abs(b.y - p.y) < beamHalfH + 15) { spawnExplosion(b.x, b.y, 2, '#7dd3fc', 80); b.active = false; } });
+      u.tickCd -= dt;
+      if (u.tickCd <= 0) {
+        u.tickCd = 0.08;
+        enemies.forEachActive(e => { if (e.x > p.x && Math.abs(e.y - p.y) < beamHalfH + e.h * 0.5) applyDamageToEnemy(e, 14); });
+        if (state.boss && !state.boss.dying && state.boss.x > p.x && Math.abs(state.boss.y - p.y) < beamHalfH + state.boss.h * 0.5) applyDamageToBoss(1.35 * getUltDmgMul(), true);
+      }
+      if (u.timer <= 0) state.ultActive = null;
+    } else if (u.type === 'emp') {
+      u.timer -= dt; u.r += 1400 * dt;
+      if (u.timer <= 0) state.ultActive = null;
+    }
+  }
+
+  pBullets.forEachActive(b => {
+    b.life -= dt;
+    if (b.type === 'missile') {
+      let target = null, minD = 999999;
+      enemies.forEachActive(e => { const d = (e.x-b.x)**2 + (e.y-b.y)**2; if (d < minD) { minD = d; target = e; } });
+      if (state.boss && !state.boss.dying) { const d = (state.boss.x-b.x)**2 + (state.boss.y-b.y)**2; if (d < minD) target = state.boss; }
+      if (target) {
+        const ang = Math.atan2(target.y - b.y, target.x - b.x);
+        b.vx += Math.cos(ang)*1450*dt; b.vy += Math.sin(ang)*1450*dt;
+        const mag = Math.hypot(b.vx, b.vy); if (mag > 580) { b.vx = (b.vx/mag)*580; b.vy = (b.vy/mag)*580; }
+      }
+    }
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x > CANVAS_W + 40 || b.x < -40 || b.y < -40 || b.y > CANVAS_H + 40 || b.life <= 0) { b.active = false; return; }
+
+    const triggerAoE = (cx, cy) => {
+      if (b.aoe <= 0) return;
+      spawnShockwave(cx, cy, b.aoe, b.color); spawnExplosion(cx, cy, 12, b.color, 190); AudioSys.explosion(b.type === 'nuke_m');
+      enemies.forEachActive(other => { if (Math.hypot(other.x - cx, other.y - cy) < b.aoe) applyDamageToEnemy(other, b.dmg * 0.65, b.burn); });
+      if (state.boss && !state.boss.dying && Math.hypot(state.boss.x - cx, state.boss.y - cy) < b.aoe + 75) applyDamageToBoss(b.dmg * 0.55);
+    };
+
+    enemies.forEachActive(e => {
+      if (!b.active) return;
+      if (b.pierce && b.hitIds && b.hitIds.has(e.id)) return;
+      const hitW = e.w * 0.55 + (b.type === 'wave' ? 10 : 0), hitH = e.h * 0.55 + (b.type === 'wave' ? b.r : b.r * 0.5);
+      if (Math.abs(b.x - e.x) < hitW && Math.abs(b.y - e.y) < hitH) {
+        const isPointBlank = b.type === 'vulcan' && Math.hypot(e.x - p.x, e.y - p.y) < 175;
+        applyDamageToEnemy(e, isPointBlank ? b.dmg * 1.45 : b.dmg, b.burn);
+        if (isPointBlank && state.floatCd <= 0) { spawnFloatText(e.x, e.y, 'CRIT!', '#fb923c'); state.floatCd = 0.14; }
+        if (b.pierce) { b.hitIds.add(e.id); spawnExplosion(e.x, e.y, 2, b.color, 90); }
+        else { b.active = false; if (b.aoe > 0) triggerAoE(b.x, b.y); else spawnExplosion(b.x, b.y, isPointBlank ? 5 : 3, isPointBlank ? '#f97316' : b.color, 95); }
+      }
+    });
+
+    // 命中第 8 關發光毒孢
+    if (b.active) {
+      hazards.forEachActive(h => {
+        if (!b.active || h.type !== 'spore') return;
+        if (Math.hypot(b.x - h.x, b.y - h.y) < 20 + b.r) {
+          h.hp -= b.dmg; h.hitFlash = 0.08;
+          if (!b.pierce) b.active = false;
+          if (h.hp <= 0) {
+            h.active = false;
+            spawnExplosion(h.x, h.y, 10, '#4ade80', 140);
+            AudioSys.explosion(false);
+            addScore(220); addUltCharge(5);
+          } else AudioSys.hit();
+        }
+      });
+    }
+    // 綠・重裝波動砲特性：震碎前方小型敵彈
+    if (b.active && b.type === 'wave') {
+      eBullets.forEachActive(eb => {
+        if (eb.r <= 6.8 && Math.abs(eb.x - b.x) < 16 && Math.abs(eb.y - b.y) < b.r * 0.78) {
+          eb.active = false; spawnExplosion(eb.x, eb.y, 2, '#4ade80', 80);
+        }
+      });
+    }
+    if (b.active && state.boss && !state.boss.dying) {
+      const bs = state.boss;
+      if (!(b.pierce && b.hitIds && b.hitIds.has('BOSS'))) {
+        const hitH = bs.h * 0.48 + (b.type === 'wave' ? b.r : 0);
+        if (Math.abs(b.x - bs.x) < bs.w * 0.48 && Math.abs(b.y - bs.y) < hitH) {
+          const isPointBlank = b.type === 'vulcan' && Math.hypot(bs.x - p.x, bs.y - p.y) < 210;
+          applyDamageToBoss(isPointBlank ? b.dmg * 1.45 : b.dmg, false, b.pierceDef || 0);
+          if (state.floatCd <= 0) {
+            if (isPointBlank) { spawnFloatText(b.x, b.y, 'CRIT!', '#fb923c'); state.floatCd = 0.16; }
+            else if (b.pierceDef >= 0.3) { spawnFloatText(b.x, b.y, '破甲!', '#38bdf8'); state.floatCd = 0.22; }
+          }
+          if (b.pierce) { b.hitIds.add('BOSS'); spawnExplosion(b.x, b.y, 2, b.color, 100); }
+          else { b.active = false; if (b.aoe > 0) triggerAoE(b.x, b.y); else spawnExplosion(b.x, b.y, 3, b.color, 100); }
+        }
+      }
+    }
+  });
+
+  enemies.forEachActive(e => {
+    e.t += dt; if (e.hitFlash > 0) e.hitFlash -= dt;
+    if (e.burnTimer > 0) {
+      e.burnTimer -= dt;
+      const stacks = Math.max(1, e.burnStacks || 1);
+      if (Math.random() < 0.3) spawnExplosion(e.x+(Math.random()-0.5)*16, e.y+(Math.random()-0.5)*16, 1, '#fb923c', 65);
+      applyDamageToEnemy(e, (2.6 * stacks) * dt); if (!e.active) return;
+    } else { e.burnStacks = 0; }
+    let shockMul = 1.0;
+    if (e.shockTimer > 0) { e.shockTimer -= dt; shockMul = 0.75; }
+    if (e.type === 'scout') e.vy = Math.sin(e.t * 4.2) * 110;
+    else if (e.type === 'interceptor') e.vy = Math.max(-180, Math.min(180, (p.y - e.y) * 1.9));
+    else if (e.type === 'kamikaze') {
+      if (!e.dashed && e.x < CANVAS_W - 110) {
+        e.vx = -20; e.vy = 0;
+        if (e.t > 0.95) { e.dashed = true; const ang = Math.atan2(p.y-e.y, p.x-e.x); e.vx = Math.cos(ang)*430; e.vy = Math.sin(ang)*430; AudioSys.laserWarn(); }
+      }
+    } else if (e.type === 'spinner') e.vy = Math.sin(e.t * 3.0) * 85;
+    else if (e.type === 'sniper') { if (e.x < CANVAS_W - 140 && e.t < 6.5) e.vx = 0; else if (e.t >= 6.5) e.vx = -220; }
+    else if (e.type === 'carrier_mid') { if (e.x < CANVAS_W - 190 && e.t < 9.0) { e.vx = 0; e.vy = Math.sin(e.t*1.4)*55; } else if (e.t >= 9.0) { e.vx = -130; e.vy = 0; } }
+    else if (e.type === 'drone') e.vy = Math.cos(e.t * 5) * 130;
+
+    e.x += e.vx * dt * shockMul; e.y += e.vy * dt * shockMul;
+    e.y = Math.max(28, Math.min(CANVAS_H - 28, e.y));
+    if (e.x < -100 || e.x > CANVAS_W + 120) { e.active = false; return; }
+
+    e.shootCd -= dt * state.diff.fireRateMul * shockMul;
+    if (e.type === 'sniper') {
+      if (e.aimTimer > 0) {
+        e.aimTimer -= dt;
+        if (e.aimTimer <= 0) {
+          const ang = Math.atan2(e.aimY-e.y, p.x-e.x), spd = 340 * state.diff.bulletSpeedMul;
+          eBullets.spawn(b => { b.x=e.x-22; b.y=e.y; b.vx=Math.cos(ang)*spd; b.vy=Math.sin(ang)*spd; b.r=7; b.color='#ff1744'; b.shape='diamond'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; b.rot=ang; });
+          e.shootCd = 2.4;
+        }
+      } else if (e.shootCd <= 0 && e.x < CANVAS_W - 40 && e.x > p.x + 120) { e.aimTimer = 0.65; e.aimY = p.y; AudioSys.laserWarn(); }
+    } else if (e.shootCd <= 0 && e.x < CANVAS_W - 30 && e.x > 20) {
+      const ang = Math.atan2(p.y-e.y, p.x-e.x), spd = 240 * state.diff.bulletSpeedMul;
+      if (e.type === 'spinner') {
+        [-0.75, 0.75].forEach(da => eBullets.spawn(b => { b.x=e.x; b.y=e.y; b.vx=Math.cos(Math.PI+da)*spd*0.9; b.vy=Math.sin(Math.PI+da)*spd*0.9; b.r=6; b.color='#ff9100'; b.shape='star'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; b.rot=0; }));
+        e.shootCd = 1.65;
+      } else if (e.type === 'gunship') {
+        [-0.22, 0, 0.22].forEach(da => eBullets.spawn(b => { b.x=e.x-20; b.y=e.y; b.vx=Math.cos(ang+da)*spd; b.vy=Math.sin(ang+da)*spd; b.r=6.5; b.color='#ff2e63'; b.shape='orb'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; }));
+        e.shootCd = 2.0;
+      } else if (e.type === 'interceptor') {
+        [-0.08, 0.08].forEach(da => eBullets.spawn(b => { b.x=e.x-18; b.y=e.y; b.vx=Math.cos(ang+da)*spd*1.08; b.vy=Math.sin(ang+da)*spd*1.08; b.r=6; b.color='#ff6d00'; b.shape='diamond'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; b.rot=ang+da; }));
+        e.shootCd = 1.6;
+      } else if (e.type === 'carrier_mid') {
+        spawnEnemy('drone', Math.max(45, e.y-35)); spawnEnemy('drone', Math.min(CANVAS_H-45, e.y+35));
+        [-0.35, 0, 0.35].forEach(da => eBullets.spawn(b => { b.x=e.x-28; b.y=e.y; b.vx=Math.cos(ang+da)*spd*0.95; b.vy=Math.sin(ang+da)*spd*0.95; b.r=7; b.color='#d946ef'; b.shape='star'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; b.rot=0; }));
+        e.shootCd = 3.2;
+      } else if (e.type === 'bomber') {
+        const cnt = 8 + state.diff.extraBullets;
+        for (let i=0;i<cnt;i++) { const a = (Math.PI*2/cnt)*i + e.t; eBullets.spawn(b => { b.x=e.x; b.y=e.y; b.vx=Math.cos(a)*spd*0.85; b.vy=Math.sin(a)*spd*0.85; b.r=7; b.color='#e040fb'; b.shape='orb'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; }); }
+        e.shootCd = 2.3;
+      } else if (e.type === 'scout' || e.type === 'drone') {
+        eBullets.spawn(b => { b.x=e.x-14; b.y=e.y; b.vx=Math.cos(ang)*spd; b.vy=Math.sin(ang)*spd; b.r=6; b.color='#ff2e63'; b.shape='orb'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+        e.shootCd = 2.1;
+      }
+    }
+
+    const hitR = e.sizeClass === 'medium' ? 32 : 20;
+    if (p.invuln <= 0 && Math.hypot(e.x - p.x, e.y - p.y) < hitR) { damagePlayer(); applyDamageToEnemy(e, 5); }
+  });
+
+  if (state.boss) {
+    const bs = state.boss;
+    if (bs.hitFlash > 0) bs.hitFlash -= dt;
+    if (bs.stunTimer > 0) bs.stunTimer -= dt;
+    if (bs.maxShield > 0 && bs.shield <= 0 && !bs.dying) {
+      bs.shieldCd -= dt;
+      if (bs.shieldCd <= 0) { bs.shield = bs.maxShield; bs.shieldCd = 10.5; showBanner('⚠ 蒼穹霸主能量護盾再生！'); }
+    }
+    // 4 條血條階段轉換：4→3(強化) → 2(覺醒) → 1(終極狂暴模式 BERSERK！)
+    if (bs.hp <= 0 && bs.barsLeft > 1 && !bs.dying) {
+      bs.barsLeft--;
+      bs.maxHp = Math.round(bs.maxHp * 1.08);
+      bs.hp = bs.maxHp;
+      bs.hitFlash = 0.35; state.shake = 16;
+      eBullets.clear();
+      if (bs.barsLeft === 3) {
+        bs.phase = 2;
+        spawnShockwave(bs.x, bs.y, 240, '#f59e0b');
+        AudioSys.explosion(true);
+        showBanner(`⚠ ${bs.name} 外層裝甲擊破！(剩餘 3 條血)`);
+      } else if (bs.barsLeft === 2) {
+        bs.phase = 2;
+        spawnShockwave(bs.x, bs.y, 280, '#c084fc');
+        AudioSys.explosion(true);
+        showBanner(`⚡ ${bs.name} 核心覺醒，彈幕加速！(剩餘 2 條血)`);
+      } else if (bs.barsLeft === 1) {
+        bs.berserk = true; bs.phase = 3;
+        state.shake = 22;
+        spawnShockwave(bs.x, bs.y, 360, '#ef4444');
+        spawnExplosion(bs.x, bs.y, 32, '#ef4444', 300);
+        AudioSys.nuke();
+        showBanner(`🔥 終極警告！${bs.name} 進入【狂暴模式】最後一條血條！`);
+      }
+    }
+    if (bs.hp <= 0 && bs.barsLeft <= 1 && !bs.dying) {
+      bs.dying = true; bs.dieTimer = 2.6; eBullets.clear(); hazards.clear();
+      addScore(5000 + state.stageIdx * 1000); AudioSys.stopBgm(); AudioSys.nuke();
+    }
+    if (bs.dying) {
+      bs.dieTimer -= dt; state.shake = 12;
+      if (Math.random() < 0.45) { spawnExplosion(bs.x+(Math.random()-0.5)*bs.w, bs.y+(Math.random()-0.5)*bs.h, 16, '#fbbf24', 260); AudioSys.explosion(true); }
+      if (bs.dieTimer <= 0) { state.boss = null; onStageClear(); }
+    } else if (bs.stunTimer <= 0) {
+      bs.t += dt;
+      if (bs.x > bs.targetX) bs.x -= 115 * dt;
+      else {
+        const moveSpd = (bs.style === 'stealth' ? 2.2 : (bs.style === 'train' ? 0.85 : 1.15)) + (bs.phase - 1) * 0.35;
+        if (bs.laserState !== 'fire') {
+          bs.y = CANVAS_H / 2 + Math.sin(bs.t * moveSpd) * (bs.style === 'train' ? 100 : 142);
+          if (bs.style === 'stealth' || bs.style === 'omega') bs.x = bs.targetX + Math.cos(bs.t * 1.7) * 52;
+        }
+
+        const spdBase = (195 + bs.phase * 16 + state.stageIdx * 2.5) * state.diff.bulletSpeedMul;
+
+        // Stage 16 暗星克羅諾斯：週期性黑洞引力牽引玩家
+        if (bs.style === 'blackhole_lord' && !bs.dying && Math.sin(bs.t * 1.4) > 0.25) {
+          const gAng = Math.atan2(bs.y - p.y, bs.x - p.x);
+          p.x = Math.max(28, Math.min(CANVAS_W - 40, p.x + Math.cos(gAng) * 72 * dt));
+          p.y = Math.max(26, Math.min(CANVAS_H - 26, p.y + Math.sin(gAng) * 52 * dt));
+        }
+
+        // === 1. 專屬主攻擊 (全 20 關魔王各有招牌招式) ===
+        bs.fanCd -= dt * state.diff.fireRateMul;
+        if (bs.fanCd <= 0 && bs.laserState === 'idle') {
+          if (bs.style === 'frost_dragon') {
+            // Stage 9 霜寒利維坦：冰晶分裂彈（飛行 0.85 秒後分裂成 4 顆冰彈）
+            [-0.28, 0, 0.28].forEach(da => {
+              const ang = Math.PI + da;
+              eBullets.spawn(b => { b.x=bs.x-80; b.y=bs.y; b.vx=Math.cos(ang)*spdBase*0.92; b.vy=Math.sin(ang)*spdBase*0.92; b.r=8.5; b.color='#7dd3fc'; b.shape='diamond'; b.rot=ang; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0.85; });
+            });
+            bs.fanCd = bs.phase === 3 ? 1.35 : 1.75;
+          } else if (bs.style === 'dimension' || bs.style === 'valkyrie_boss') {
+            // Stage 10 賽特 / Stage 17 緋紅女武神：高速交叉雙刃鎖定連射
+            const ang = Math.atan2(p.y - bs.y, p.x - bs.x);
+            [-0.36, -0.18, 0, 0.18, 0.36].forEach(da => {
+              eBullets.spawn(b => { b.x=bs.x-70; b.y=bs.y; b.vx=Math.cos(ang+da)*spdBase*1.15; b.vy=Math.sin(ang+da)*spdBase*1.15; b.r=6.8; b.color=bs.color; b.shape='diamond'; b.rot=ang+da; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            });
+            bs.fanCd = bs.phase === 3 ? 1.05 : 1.45;
+          } else if (bs.style === 'solar_god' || bs.style === 'blackhole_lord') {
+            // Stage 11 太陽神 / Stage 16 暗星：雙層擴散星芒日輪環
+            const cnt = 10 + bs.phase * 2;
+            for (let i=0; i<cnt; i++) {
+              const a = (Math.PI*2/cnt)*i + bs.t;
+              eBullets.spawn(b => { b.x=bs.x-20; b.y=bs.y; b.vx=Math.cos(a)*spdBase*0.9; b.vy=Math.sin(a)*spdBase*0.9; b.r=7; b.color=bs.color; b.shape='star'; b.rot=0; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            }
+            bs.fanCd = bs.phase === 3 ? 1.2 : 1.6;
+          } else if (bs.style === 'quantum_core' || bs.style === 'scrap_titan') {
+            // Stage 13 廢鐵巨獸 / Stage 14 量子主宰：矩陣格柵高速彈牆
+            const gapIdx = Math.floor(Math.random() * 5);
+            for (let row = 0; row < 6; row++) {
+              if (row === gapIdx) continue;
+              const ry = 60 + row * 84;
+              eBullets.spawn(b => { b.x=bs.x-60; b.y=ry; b.vx=-spdBase*1.05; b.vy=0; b.r=7; b.color=bs.color; b.shape='orb'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            }
+            bs.fanCd = bs.phase === 3 ? 1.15 : 1.55;
+          } else if (bs.style === 'hydra_mech') {
+            // Stage 15 劇毒九頭蛇：三龍首同步波浪毒流
+            [-46, 0, 46].forEach((oy, idx) => {
+              eBullets.spawn(b => { b.x=bs.x-90; b.y=bs.y+oy; b.vx=-spdBase*0.95; b.vy=0; b.baseVy=0; b.r=7.5; b.color='#a3e635'; b.shape='orb'; b.grazed=false; b.waveAmp=130; b.waveFreq=7; b.age=idx*1.1; b.splitTimer=0; });
+            });
+            bs.fanCd = bs.phase === 3 ? 0.65 : 0.9;
+          } else if (bs.style === 'clock_titan') {
+            // Stage 18 永恆鐘擺：時鐘指針掃射彈鏈
+            bs.spiralAngle += 0.28;
+            for (let arm = 0; arm < 3; arm++) {
+              const a = bs.spiralAngle + (Math.PI * 2 / 3) * arm;
+              eBullets.spawn(b => { b.x=bs.x-10; b.y=bs.y; b.vx=Math.cos(a)*spdBase*0.92; b.vy=Math.sin(a)*spdBase*0.92; b.r=7; b.color='#fcd34d'; b.shape='diamond'; b.rot=a; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            }
+            bs.fanCd = bs.phase === 3 ? 0.24 : 0.34;
+          } else if (bs.style === 'void_twins' || bs.style === 'god_omega' || bs.style === 'genesis_emperor') {
+            // Stage 12 / 19 / 20 終極神機：交替施放 14 向創世星環＋波浪交叉彈
+            bs.altToggle = (bs.altToggle + 1) % 2;
+            const cnt = 14 + bs.phase * 2;
+            for (let i=0; i<cnt; i++) {
+              const a = (Math.PI*2/cnt)*i + bs.altToggle * 0.22;
+              eBullets.spawn(b => { b.x=bs.x-20; b.y=bs.y; b.vx=Math.cos(a)*spdBase*0.88; b.vy=Math.sin(a)*spdBase*0.88; b.baseVy=b.vy; b.r=7; b.color=bs.altToggle?'#fde047':'#e879f9'; b.shape=bs.altToggle?'star':'orb'; b.rot=0; b.grazed=false; b.waveAmp=bs.altToggle?65:0; b.waveFreq=5; b.age=0; b.splitTimer=0; });
+            }
+            bs.fanCd = bs.phase === 3 ? 1.15 : 1.5;
+          } else
+          if (bs.style === 'mech') {
+            // Stage 2 鐵壁巨神：雙肩重砲高速平行連射
+            [-63, 63].forEach(oy => {
+              for (let k = -1; k <= 1; k++) {
+                eBullets.spawn(b => { b.x=bs.x-95; b.y=bs.y+oy+k*10; b.vx=-spdBase*1.18; b.vy=k*22; b.r=7; b.color='#ff6d00'; b.shape='diamond'; b.rot=Math.PI; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+              }
+            });
+            bs.fanCd = bs.phase === 3 ? 1.2 : 1.65;
+          } else if (bs.style === 'kraken') {
+            // Stage 4 深淵海怪：波浪擴散酸液彈（會上下擺動前進）
+            const count = 6 + bs.phase + state.diff.extraBullets;
+            for (let i=0; i<count; i++) {
+              const ang = Math.PI - 0.7 + (1.4/(count-1))*i;
+              eBullets.spawn(b => {
+                b.x=bs.x-75; b.y=bs.y; b.vx=Math.cos(ang)*spdBase*0.88; b.vy=Math.sin(ang)*spdBase*0.88; b.baseVy=b.vy;
+                b.r=7.5; b.color='#2dd4bf'; b.shape='orb'; b.grazed=false; b.waveAmp=115; b.waveFreq=6.5; b.age=i*0.35;
+              });
+            }
+            bs.fanCd = bs.phase === 3 ? 1.45 : 1.85;
+          } else if ((bs.style === 'twins' || bs.style === 'void_twins' || bs.style === 'genesis_emperor')) {
+            // Stage 5 炎獄雙子：上下雙核心交叉火網夾擊
+            [-58, 58].forEach(oy => {
+              const ang = Math.atan2(p.y - (bs.y + oy), p.x - (bs.x - 65));
+              [-0.24, -0.08, 0.08, 0.24].forEach(da => {
+                eBullets.spawn(b => { b.x=bs.x-65; b.y=bs.y+oy; b.vx=Math.cos(ang+da)*spdBase; b.vy=Math.sin(ang+da)*spdBase; b.r=6.5; b.color='#ff5722'; b.shape='orb'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+              });
+            });
+            bs.fanCd = bs.phase === 3 ? 1.35 : 1.75;
+          } else if (bs.style === 'train') {
+            // Stage 6 星環守衛：三節砲車輪流發射水平彈幕牆
+            const carY = [-58, 0, 58][bs.carIdx % 3];
+            bs.carIdx++;
+            for (let k = -2; k <= 2; k++) {
+              eBullets.spawn(b => { b.x=bs.x-92; b.y=bs.y+carY+k*14; b.vx=-spdBase*1.08; b.vy=k*18; b.r=7; b.color='#60a5fa'; b.shape='star'; b.rot=0; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            }
+            bs.fanCd = bs.phase === 3 ? 0.72 : 0.95;
+          } else if (bs.style === 'omega') {
+            // Stage 8 歐米茄：交替施放 12 向虛空衝擊環
+            bs.altToggle = (bs.altToggle + 1) % 2;
+            const cnt = 12 + bs.phase * 2 + state.diff.extraBullets;
+            for (let i=0; i<cnt; i++) {
+              const a = (Math.PI*2/cnt)*i + bs.altToggle * 0.25;
+              eBullets.spawn(b => { b.x=bs.x-15; b.y=bs.y; b.vx=Math.cos(a)*spdBase*0.86; b.vy=Math.sin(a)*spdBase*0.86; b.r=6.8; b.color=bs.altToggle?'#4ade80':'#e040fb'; b.shape=bs.altToggle?'star':'orb'; b.rot=0; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            }
+            bs.fanCd = bs.phase === 3 ? 1.25 : 1.65;
+          } else {
+            // Stage 1 航母 / Stage 3 幻影死神 / Stage 7 蒼穹霸主：廣角扇形彈幕
+            const count = (bs.phase === 3 ? 11 : (bs.phase === 2 ? 9 : 7)) + state.diff.extraBullets;
+            for (let i=0; i<count; i++) {
+              const ang = Math.PI - 0.84 + (1.68/(count-1))*i;
+              eBullets.spawn(b => { b.x=bs.x-65; b.y=bs.y; b.vx=Math.cos(ang)*spdBase; b.vy=Math.sin(ang)*spdBase; b.r=7; b.color=bs.phase===3?'#ff6d00':'#ff2e63'; b.shape='orb'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            }
+            bs.fanCd = Math.max(1.25, (bs.phase===3?1.45:(bs.phase===2?1.75:2.05)) - state.stageIdx*0.03);
+          }
+        }
+
+        // === 2. 副砲狙擊齊射 ===
+        bs.turretCd -= dt * state.diff.fireRateMul;
+        if (bs.turretCd <= 0) {
+          [-64, 64].forEach(oy => {
+            const ang = Math.atan2(p.y-(bs.y+oy), p.x-(bs.x-45)), spd = (275 + state.stageIdx*5) * state.diff.bulletSpeedMul;
+            eBullets.spawn(b => { b.x=bs.x-48; b.y=bs.y+oy; b.vx=Math.cos(ang)*spd; b.vy=Math.sin(ang)*spd; b.r=7.5; b.color='#e040fb'; b.shape='star'; b.rot=0; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+          });
+          if (bs.phase >= 2 || bs.style === 'stealth') {
+            [-30, 0, 30].forEach(oy => {
+              const ang = Math.atan2(p.y-(bs.y+oy), p.x-(bs.x-55)), spd = (315 + state.stageIdx*5) * state.diff.bulletSpeedMul;
+              eBullets.spawn(b => { b.x=bs.x-58; b.y=bs.y+oy; b.vx=Math.cos(ang)*spd; b.vy=Math.sin(ang)*spd; b.r=6.5; b.color='#ff1744'; b.shape='diamond'; b.rot=ang; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            });
+          }
+          bs.turretCd = bs.style === 'stealth' ? 1.55 : (bs.phase===3?1.6:(bs.phase===2?2.05:2.55));
+        }
+
+        // === 3. 二、三階段螺旋彈幕 ===
+        if (bs.phase >= 2) {
+          bs.spiralCd -= dt * state.diff.fireRateMul;
+          if (bs.spiralCd <= 0) {
+            bs.spiralAngle += bs.style === 'omega' ? 0.44 : 0.34;
+            const arms = (bs.phase === 3 ? 6 : 4) + (bs.style === 'omega' ? 2 : 0);
+            const spd = (185 + state.stageIdx*2) * state.diff.bulletSpeedMul;
+            for (let i=0; i<arms; i++) {
+              const a = bs.spiralAngle + (Math.PI*2/arms)*i;
+              eBullets.spawn(b => { b.x=bs.x-30; b.y=bs.y; b.vx=Math.cos(a)*spd; b.vy=Math.sin(a)*spd; b.r=6; b.color='#ff9100'; b.shape='orb'; b.grazed=false; b.waveAmp=0; b.age=0; b.splitTimer=0; });
+            }
+            bs.spiralCd = bs.phase===3?0.34:0.45;
+          }
+        }
+
+        // === 4. 三階段招牌巨砲（Stage 5 炎獄雙子為上下雙軌夾擊巨砲！）===
+        if (bs.phase === 3) {
+          if (bs.laserState === 'idle') { bs.laserCd -= dt; if (bs.laserCd <= 0) { bs.laserState = 'charge'; bs.laserTimer = 1.1; AudioSys.laserWarn(); } }
+          else if (bs.laserState === 'charge') { bs.laserTimer -= dt; if (bs.laserTimer <= 0) { bs.laserState = 'fire'; bs.laserTimer = 1.25; state.shake = 10; AudioSys.bossLaser(); } }
+          else if (bs.laserState === 'fire') {
+            bs.laserTimer -= dt;
+            if (p.invuln <= 0 && p.x < bs.x - 40) {
+              if ((bs.style === 'twins' || bs.style === 'void_twins' || bs.style === 'genesis_emperor')) {
+                if (Math.abs(p.y - (bs.y - 58)) < 26 || Math.abs(p.y - (bs.y + 58)) < 26) damagePlayer();
+              } else {
+                if (Math.abs(p.y - bs.y) < 34) damagePlayer();
+              }
+            }
+            if (bs.laserTimer <= 0) { bs.laserState = 'idle'; bs.laserCd = 4.4; }
+          }
+        }
+
+        // === 5. 無人機釋放 ===
+        bs.droneCd -= dt;
+        if (bs.droneCd <= 0) { spawnEnemy('drone', Math.max(45, bs.y-75)); spawnEnemy('drone', Math.min(CANVAS_H-45, bs.y+75)); bs.droneCd = bs.phase===3?4.2:5.4; }
+      }
+    }
+  }
+
+  const orbitPods = p.secondary === 'orbit' ? getOrbitPodPositions() : [];
+  const coreHitR = selectedShip === 'valkyrie' ? 3.1 : 3.8;
+  eBullets.forEachActive(b => {
+    b.age += dt;
+    if (b.splitTimer > 0) {
+      b.splitTimer -= dt;
+      if (b.splitTimer <= 0) {
+        b.active = false;
+        spawnExplosion(b.x, b.y, 5, '#7dd3fc', 110);
+        const sSpd = 240 * state.diff.bulletSpeedMul;
+        [-0.6, -0.2, 0.2, 0.6].forEach(da => {
+          const a = Math.PI + da;
+          eBullets.spawn(nb => { nb.x=b.x; nb.y=b.y; nb.vx=Math.cos(a)*sSpd; nb.vy=Math.sin(a)*sSpd; nb.r=5.5; nb.color='#38bdf8'; nb.shape='orb'; nb.grazed=false; nb.waveAmp=0; nb.age=0; nb.splitTimer=0; });
+        });
+        return;
+      }
+    }
+    b.x += b.vx * dt;
+    if (b.waveAmp > 0) b.y += (b.baseVy + Math.sin(b.age * b.waveFreq) * b.waveAmp) * dt;
+    else b.y += b.vy * dt;
+    if (b.shape === 'star') b.rot += dt * 7;
+    if (b.x < -25 || b.x > CANVAS_W + 25 || b.y < -25 || b.y > CANVAS_H + 25) { b.active = false; return; }
+    if (orbitPods.length > 0) {
+      for (const pod of orbitPods) {
+        if (Math.hypot(b.x - pod.x, b.y - pod.y) < b.r + 12) { b.active = false; spawnExplosion(b.x, b.y, 4, '#4ade80', 100); AudioSys.shieldBlock(); return; }
+      }
+    }
+    if (p.invuln <= 0) {
+      const dist = Math.hypot(b.x - p.x, b.y - p.y);
+      if (dist < b.r + coreHitR) {
+        b.active = false; damagePlayer();
+      } else if (!b.grazed && dist < b.r + 28 + SaveSys.getUpg('spd') * 2) {
+        b.grazed = true;
+        state.grazeCount++; state.stageGrazeCount++; state.grazeFlash = 0.16;
+        addScore(50);
+        addUltCharge(selectedShip === 'valkyrie' ? 4.6 : 3.5);
+        spawnExplosion((p.x + b.x)/2, (p.y + b.y)/2, 3, '#7dd3fc', 120);
+        AudioSys.graze();
+      }
+    }
+  });
+
+  items.forEachActive(it => {
+    it.t += dt;
+    const dist = Math.hypot(p.x - it.x, p.y - it.y);
+    if (it.type === 'C') { const ang = Math.atan2(p.y-it.y, p.x-it.x); it.x += Math.cos(ang)*480*dt; it.y += Math.sin(ang)*480*dt; }
+    else {
+      if (dist < 105) { const ang = Math.atan2(p.y-it.y, p.x-it.x); it.x += Math.cos(ang)*170*dt; it.y += Math.sin(ang)*170*dt; }
+      else { it.x += it.vx*dt; it.y += Math.sin(it.t*2.5)*26*dt; }
+      it.y = Math.max(35, Math.min(CANVAS_H - 35, it.y));
+      if (it.type === 'W' || it.type === 'S') { it.cycleTimer -= dt; if (it.cycleTimer <= 0) { it.cycleTimer = 3.6; it.subIdx = (it.subIdx + 1) % 5; } }
+    }
+    if (it.x < -30) { it.active = false; return; }
+    if (dist < 44) {
+      it.active = false; AudioSys.powerup();
+      if (it.type === 'C') addScore(120);
+      else if (it.type === 'W') {
+        const wId = PRIMARY_ORDER[it.subIdx];
+        if (p.primary === wId) { p.weaponLv = Math.min(5, p.weaponLv + 1); showBanner(`${PRIMARY_WEAPONS[wId].name} 強化至 Lv.${p.weaponLv}（火力＋射速 UP！）`); }
+        else { p.primary = wId; showBanner(`切換主武：${PRIMARY_WEAPONS[wId].name} (保留 Lv.${p.weaponLv})`); }
+        addScore(250); syncArmoryUI();
+      } else if (it.type === 'S') {
+        const sId = SECONDARY_ORDER[it.subIdx]; p.secondary = sId;
+        showBanner(`裝備次武：${SECONDARY_WEAPONS[sId].name}！`); addScore(250); syncArmoryUI();
+      } else if (it.type === 'B') { addUltCharge(55); addScore(200); }
+      else if (it.type === 'H') { p.hp = Math.min(p.maxHp, p.hp + 1); showBanner('護盾修復 +1'); addScore(200); }
+    }
+  });
+
+  particles.forEachActive(pt => { pt.life -= dt; if (pt.life <= 0) { pt.active = false; return; } pt.x += pt.vx*dt; pt.y += pt.vy*dt; });
+  shockwaves.forEachActive(sw => { sw.life -= dt; if (sw.life <= 0) { sw.active = false; return; } sw.r = Math.max(1, sw.maxR * (1 - sw.life / sw.maxLife)); });
+  floatTexts.forEachActive(ft => { ft.life -= dt; if (ft.life <= 0) { ft.active = false; return; } ft.y += ft.vy * dt; });
+}
+
+function damagePlayer() {
+  const p = state.player;
+  const defLv = SaveSys.getUpg('def');
+  const dodgeRate = defLv * 0.03 + (selectedShip === 'emerald' ? 0.12 : 0);
+  if (dodgeRate > 0 && Math.random() < dodgeRate) {
+    // 力場防禦格擋成功！
+    p.invuln = 0.9; AudioSys.shieldBlock();
+    spawnExplosion(p.x, p.y, 10, '#4ade80', 150);
+    spawnFloatText(p.x, p.y - 16, '🛡 格擋!', '#4ade80'); showBanner('🛡 力場防禦格擋傷害！');
+    return;
+  }
+  p.hp--; state.stageTookDamage = true; p.invuln = 2.0 + defLv * 0.1; state.shake = 12; state.combo = 0; state.comboTimer = 0;
+  AudioSys.explosion(true); spawnExplosion(p.x, p.y, 16, '#38bdf8', 200);
+  if (p.hp <= 0) endGame(false);
+}
+
+/**
+ * ============================================================================
+ * 模組 9：8 大截然不同的專屬主題背景 + 8 套主題化敵機外型繪製
+ * ============================================================================
+ */
+function lerpColor(c1, c2, t) {
+  return `rgb(${Math.round(c1[0]+(c2[0]-c1[0])*t)},${Math.round(c1[1]+(c2[1]-c1[1])*t)},${Math.round(c1[2]+(c2[2]-c1[2])*t)})`;
+}
+
+function drawBackground(c) {
+  const st = currentStage(), pal = st.palette, ph = state.skyPhase;
+  const topCol = lerpColor(pal.top, [22, 6, 16], ph * 0.55);
+  const midCol = lerpColor(pal.mid, [76, 14, 28], ph * 0.55);
+  const botCol = lerpColor(pal.bot, [120, 24, 32], ph * 0.55);
+  const grad = c.createLinearGradient(0, 0, 0, CANVAS_H);
+  grad.addColorStop(0, topCol); grad.addColorStop(0.58, midCol); grad.addColorStop(1, botCol);
+  c.fillStyle = grad; c.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // --- 依 8 關主題繪製完全不同的場景 ---
+  if (st.theme === 'clouds') {
+    // Stage 1 雲海前線：陽光光暈 + 遠山 + 三層蓬鬆白雲海
+    const sunG = c.createRadialGradient(730, 140, 10, 730, 140, 170);
+    sunG.addColorStop(0, '#e0f2fe'); sunG.addColorStop(0.3, 'rgba(186,230,253,0.3)'); sunG.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = sunG; c.beginPath(); c.arc(730, 140, 170, 0, Math.PI*2); c.fill();
+    for (const cl of clouds) {
+      const ba = cl.layer===0?0.16:(cl.layer===1?0.24:0.32);
+      c.fillStyle = `rgba(241,245,249,${ba})`;
+      c.beginPath(); c.roundRect(cl.x, cl.y, cl.w, cl.h*0.8, cl.h*0.5); c.fill();
+      c.beginPath(); c.arc(cl.x+cl.w*0.3, cl.y+4, cl.h*0.44, 0, Math.PI*2); c.arc(cl.x+cl.w*0.65, cl.y+2, cl.h*0.5, 0, Math.PI*2); c.fill();
+    }
+  } else if (st.theme === 'canyon') {
+    // Stage 2 峽谷基地：夕陽巨日 + 上下鋸齒紅岩峭壁 + 基地探照燈
+    c.fillStyle = 'rgba(253, 186, 116, 0.35)'; c.beginPath(); c.arc(760, 220, 85, 0, Math.PI*2); c.fill();
+    for (const s of structures) {
+      // 上岩壁
+      c.fillStyle = '#451a03';
+      c.beginPath(); c.moveTo(s.x, 0); c.lineTo(s.x + s.w*0.5, s.topH*0.85); c.lineTo(s.x + s.w + 15, 0); c.closePath(); c.fill();
+      // 下峽谷岩柱與基地塔
+      c.fillStyle = '#7c2d12';
+      c.beginPath(); c.moveTo(s.x - 10, CANVAS_H); c.lineTo(s.x + s.w*0.3, CANVAS_H - s.h*0.65); c.lineTo(s.x + s.w*0.75, CANVAS_H - s.h*0.5); c.lineTo(s.x + s.w + 15, CANVAS_H); c.closePath(); c.fill();
+      c.strokeStyle = '#fb923c'; c.lineWidth = 1.5; c.stroke();
+    }
+  } else if (st.theme === 'cyber') {
+    // Stage 3 霓虹都會：遠景數位網格 + 霓虹摩天大樓窗格 + 懸浮車流
+    c.strokeStyle = 'rgba(232, 121, 249, 0.12)'; c.lineWidth = 1;
+    for (let y = 360; y < CANVAS_H; y += 24) { c.beginPath(); c.moveTo(0, y); c.lineTo(CANVAS_W, y); c.stroke(); }
+    for (const s of structures) {
+      const bh = s.h * 1.45, by = CANVAS_H - bh;
+      c.fillStyle = '#0f0a24'; c.fillRect(s.x, by, s.w, bh);
+      c.strokeStyle = s.neon; c.lineWidth = 1.6; c.strokeRect(s.x, by, s.w, bh);
+      // 霓虹大樓窗格
+      c.fillStyle = s.neon;
+      for (let wy = by + 12; wy < CANVAS_H - 12; wy += 18) {
+        c.fillRect(s.x + 8, wy, s.w - 16, 4);
+      }
+    }
+  } else if (st.theme === 'ocean') {
+    // Stage 4 深海平台：暴風雨斜線 + 遠景鑽油平台 + 動態波浪海面
+    c.fillStyle = '#083344';
+    for (const s of structures) {
+      if (Math.floor(s.seed) % 2 === 0) {
+        c.fillRect(s.x + 15, CANVAS_H - 150, 8, 95); c.fillRect(s.x + 55, CANVAS_H - 150, 8, 95);
+        c.fillRect(s.x, CANVAS_H - 160, 80, 18);
+        c.fillStyle = '#2dd4bf'; c.fillRect(s.x + 12, CANVAS_H - 154, 14, 5); c.fillStyle = '#083344';
+      }
+    }
+    // 動態海浪
+    c.fillStyle = 'rgba(13, 148, 136, 0.55)';
+    c.beginPath(); c.moveTo(0, CANVAS_H);
+    for (let x = 0; x <= CANVAS_W; x += 32) {
+      c.lineTo(x, CANVAS_H - 58 + Math.sin(x * 0.025 + state.time * 4) * 10);
+    }
+    c.lineTo(CANVAS_W, CANVAS_H); c.closePath(); c.fill();
+  } else if (st.theme === 'lava') {
+    // Stage 5 熔岩工廠：工業鋼架 + 沸騰橘紅岩漿河 + 飄升火星
+    c.strokeStyle = 'rgba(120, 53, 15, 0.55)'; c.lineWidth = 4;
+    for (const s of structures) {
+      c.strokeRect(s.x, 0, s.w, 60);
+      c.beginPath(); c.moveTo(s.x, 0); c.lineTo(s.x + s.w, 60); c.stroke();
+    }
+    // 沸騰岩漿河
+    const lg = c.createLinearGradient(0, CANVAS_H - 65, 0, CANVAS_H);
+    lg.addColorStop(0, '#f97316'); lg.addColorStop(0.5, '#ea580c'); lg.addColorStop(1, '#fef08a');
+    c.fillStyle = lg; c.fillRect(0, CANVAS_H - 55, CANVAS_W, 55);
+    // 飄升火星
+    for (const em of embers) {
+      c.fillStyle = '#fde047'; c.beginPath(); c.arc(em.x, em.y, em.r, 0, Math.PI*2); c.fill();
+    }
+  } else if (st.theme === 'orbital') {
+    // Stage 6 軌道電梯：高速垂直軌道柱 + 向下滑動能源環 + 地球弧線
+    c.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    c.beginPath(); c.arc(CANVAS_W * 0.5, CANVAS_H + 540, 620, Math.PI * 1.1, Math.PI * 1.9); c.fill();
+    for (const s of structures) {
+      c.fillStyle = 'rgba(30, 58, 138, 0.45)'; c.fillRect(s.x, 0, 22, CANVAS_H);
+      const ringY = ((state.time * 260 + s.seed * 80) % CANVAS_H);
+      c.fillStyle = '#60a5fa'; c.fillRect(s.x - 4, ringY, 30, 8);
+    }
+  } else if (st.theme === 'space') {
+    // Stage 7 宇宙艦隊：深空星雲 + 帶環巨行星 + 遠景星際巡洋艦
+    const neb = c.createRadialGradient(320, 220, 20, 320, 220, 260);
+    neb.addColorStop(0, 'rgba(129, 140, 248, 0.25)'); neb.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = neb; c.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    // 巨行星與星環
+    c.fillStyle = '#312e81'; c.beginPath(); c.arc(740, 160, 68, 0, Math.PI*2); c.fill();
+    c.strokeStyle = 'rgba(165, 180, 252, 0.55)'; c.lineWidth = 6;
+    c.beginPath(); c.ellipse(740, 160, 118, 22, -0.25, 0, Math.PI*2); c.stroke();
+    for (const s of stars) {
+      c.fillStyle = `rgba(255,255,255,${0.3+0.7*Math.abs(Math.sin(state.time*2+s.twinkle))})`;
+      c.beginPath(); c.arc(s.x, s.y, s.r, 0, Math.PI*2); c.fill();
+    }
+  } else if (st.theme === 'hive') {
+    // Stage 8 異星母巢：上下脈動生物肉壁 + 發光綠色孢子囊
+    const pulse = Math.sin(state.time * 3) * 8;
+    c.fillStyle = '#2e1065';
+    for (const s of structures) {
+      c.beginPath(); c.arc(s.x + s.w/2, 10, 48 + pulse*0.4, 0, Math.PI*2); c.fill();
+      c.beginPath(); c.arc(s.x + s.w/2, CANVAS_H - 10, 52 + pulse*0.4, 0, Math.PI*2); c.fill();
+      c.fillStyle = '#4ade80';
+      c.beginPath(); c.arc(s.x + s.w/2, CANVAS_H - 26, 7 + Math.sin(state.time*5+s.seed)*2, 0, Math.PI*2); c.fill();
+      c.fillStyle = '#2e1065';
+    }
+    for (const em of embers) {
+      c.fillStyle = 'rgba(74, 222, 128, 0.65)'; c.beginPath(); c.arc(em.x, em.y, em.r + 1, 0, Math.PI*2); c.fill();
+    }
+  } else if (st.theme === 'glacier') {
+    // Stage 9 極地冰原：冰山尖峰＋極光絲帶＋飄雪
+    c.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    c.beginPath(); c.moveTo(0, 120);
+    for (let x=0; x<=CANVAS_W; x+=48) c.lineTo(x, 100 + Math.sin(x*0.01 + state.time*1.5)*28);
+    c.lineTo(CANVAS_W, 0); c.lineTo(0, 0); c.closePath(); c.fill();
+    for (const s of structures) {
+      c.fillStyle = 'rgba(186, 230, 253, 0.35)';
+      c.beginPath(); c.moveTo(s.x, CANVAS_H); c.lineTo(s.x + s.w*0.5, CANVAS_H - s.h*1.1); c.lineTo(s.x + s.w + 20, CANVAS_H); c.closePath(); c.fill();
+    }
+    for (const em of embers) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(em.x, CANVAS_H - em.y, em.r, 0, Math.PI*2); c.fill(); }
+  } else if (st.theme === 'rift') {
+    // Stage 10 超維裂隙：旋轉空間漩渦＋紫紅裂縫
+    c.save(); c.translate(CANVAS_W*0.65, CANVAS_H*0.5); c.rotate(state.time*0.4);
+    for (let r=60; r<=260; r+=50) {
+      c.strokeStyle = 'rgba(240, 171, 252, 0.2)'; c.lineWidth = 3; c.setLineDash([24, 16]);
+      c.beginPath(); c.arc(0, 0, r, 0, Math.PI*2); c.stroke();
+    }
+    c.restore();
+  } else if (st.theme === 'solar') {
+    // Stage 11 恆星日冕：巨大熾熱太陽本體＋日冕耀斑
+    const sg = c.createRadialGradient(CANVAS_W*0.8, CANVAS_H*0.5, 40, CANVAS_W*0.8, CANVAS_H*0.5, 360);
+    sg.addColorStop(0, '#fef08a'); sg.addColorStop(0.45, 'rgba(249,115,22,0.55)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sg; c.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    for (const em of embers) { c.fillStyle = '#fef08a'; c.beginPath(); c.arc(em.x, em.y, em.r+1, 0, Math.PI*2); c.fill(); }
+  } else if (st.theme === 'abyss_throne') {
+    // Stage 12 終焉神殿：金黑浮空神殿巨柱＋聖光粒子
+    for (const s of structures) {
+      c.fillStyle = 'rgba(24, 24, 27, 0.72)'; c.fillRect(s.x, 0, 26, CANVAS_H);
+      c.strokeStyle = 'rgba(251, 191, 36, 0.45)'; c.lineWidth = 1.5; c.strokeRect(s.x, 0, 26, CANVAS_H);
+    }
+    for (const em of embers) { c.fillStyle = 'rgba(251, 191, 36, 0.65)'; c.beginPath(); c.arc(em.x, em.y, em.r, 0, Math.PI*2); c.fill(); }
+  } else if (st.theme === 'junkyard') {
+    // Stage 13 機械墳場：巨型廢棄戰艦殘骸剪影＋閃爍焊接火花
+    for (const s of structures) {
+      c.fillStyle = 'rgba(41, 37, 36, 0.75)';
+      c.beginPath(); c.moveTo(s.x, CANVAS_H); c.lineTo(s.x+s.w*0.2, CANVAS_H-s.h); c.lineTo(s.x+s.w, CANVAS_H-s.h*0.6); c.lineTo(s.x+s.w+15, CANVAS_H); c.closePath(); c.fill();
+      c.strokeStyle = '#d97706'; c.lineWidth = 1.2; c.stroke();
+    }
+  } else if (st.theme === 'matrix') {
+    // Stage 14 量子矩陣：綠色數位矩陣光柵＋下墜代碼條
+    c.strokeStyle = 'rgba(16, 185, 129, 0.16)'; c.lineWidth = 1;
+    for (let x=0; x<CANVAS_W; x+=40) { c.beginPath(); c.moveTo(x,0); c.lineTo(x,CANVAS_H); c.stroke(); }
+    for (const s of structures) {
+      const y = (state.time * 180 + s.seed * 90) % CANVAS_H;
+      c.fillStyle = 'rgba(52, 211, 153, 0.45)'; c.fillRect(s.x, y, 4, 42);
+    }
+  } else if (st.theme === 'toxic') {
+    // Stage 15 酸雨荒原：腐蝕毒沼＋上升綠霧泡泡
+    c.fillStyle = 'rgba(101, 163, 13, 0.55)'; c.fillRect(0, CANVAS_H - 52, CANVAS_W, 52);
+    for (const em of embers) { c.strokeStyle = 'rgba(190, 242, 100, 0.6)'; c.lineWidth = 1.5; c.beginPath(); c.arc(em.x, em.y, em.r + 3, 0, Math.PI*2); c.stroke(); }
+  } else if (st.theme === 'blackhole') {
+    // Stage 16 重力黑洞：中央巨型黑洞本體＋紫橘吸積盤
+    const bx = CANVAS_W*0.68, by = CANVAS_H*0.5;
+    const ag = c.createRadialGradient(bx, by, 42, bx, by, 210);
+    ag.addColorStop(0, '#000000'); ag.addColorStop(0.28, '#c084fc'); ag.addColorStop(0.5, 'rgba(249,115,22,0.35)'); ag.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = ag; c.beginPath(); c.arc(bx, by, 210, 0, Math.PI*2); c.fill();
+    c.fillStyle = '#000'; c.beginPath(); c.arc(bx, by, 44, 0, Math.PI*2); c.fill();
+  } else if (st.theme === 'crimson_nebula') {
+    // Stage 17 緋紅星雲：血紅星雲團＋超新星閃光
+    const ng = c.createRadialGradient(420, 250, 30, 420, 250, 320);
+    ng.addColorStop(0, 'rgba(251, 113, 133, 0.32)'); ng.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = ng; c.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    for (const s of stars) { c.fillStyle = '#fda4af'; c.beginPath(); c.arc(s.x, s.y, s.r, 0, Math.PI*2); c.fill(); }
+  } else if (st.theme === 'clockwork') {
+    // Stage 18 時間齒輪：背景旋轉巨型黃金齒輪
+    [[260, 140, 95, 1], [680, 390, 130, -0.7]].forEach(([gx, gy, gr, dir]) => {
+      c.save(); c.translate(gx, gy); c.rotate(state.time * 0.5 * dir);
+      c.strokeStyle = 'rgba(252, 211, 77, 0.22)'; c.lineWidth = 8; c.setLineDash([18, 12]);
+      c.beginPath(); c.arc(0, 0, gr, 0, Math.PI*2); c.stroke();
+      c.beginPath(); c.arc(0, 0, gr*0.55, 0, Math.PI*2); c.stroke();
+      c.restore();
+    });
+  } else if (st.theme === 'void_edge') {
+    // Stage 19 虛空邊境：黑白幾何碎片漂浮
+    for (const s of structures) {
+      c.save(); c.translate(s.x, (s.seed * 110) % CANVAS_H); c.rotate(state.time * 0.6 + s.seed);
+      c.strokeStyle = 'rgba(248, 250, 252, 0.25)'; c.lineWidth = 2; c.strokeRect(-24, -24, 48, 48); c.restore();
+    }
+  } else if (st.theme === 'genesis') {
+    // Stage 20 創世星海：銀河星帶＋黃金創世神環＋璀璨群星
+    c.save(); c.translate(CANVAS_W*0.62, CANVAS_H*0.5); c.rotate(state.time * 0.25);
+    c.strokeStyle = 'rgba(253, 224, 71, 0.28)'; c.lineWidth = 5; c.setLineDash([36, 18]);
+    c.beginPath(); c.arc(0, 0, 220, 0, Math.PI*2); c.stroke();
+    c.strokeStyle = 'rgba(125, 211, 252, 0.24)'; c.beginPath(); c.arc(0, 0, 150, 0, Math.PI*2); c.stroke();
+    c.restore();
+    for (const s of stars) { c.fillStyle = '#fef08a'; c.beginPath(); c.arc(s.x, s.y, s.r + 0.4, 0, Math.PI*2); c.fill(); }
+  }
+
+  // 共用速度感氣流
+  c.strokeStyle = 'rgba(255,255,255,0.1)'; c.lineWidth = 1.2;
+  for (const w of windLines) { c.beginPath(); c.moveTo(w.x, w.y); c.lineTo(w.x + w.len, w.y); c.stroke(); }
+  if (state.lightningAlpha > 0) { c.fillStyle=`rgba(255,240,245,${state.lightningAlpha})`; c.fillRect(0,0,CANVAS_W,CANVAS_H); }
+}
+
+function drawPlayerShip(c, type, x, y, bank=0, time=0, scale=1, showCore=true) {
+  c.save(); c.translate(x, y); c.scale(scale, scale*(1-Math.abs(bank)*0.14));
+  const flameLen = 16 + Math.sin(time*45)*6;
+  if (type === 'valkyrie') {
+    const fGrad = c.createLinearGradient(-16,0,-16-flameLen,0);
+    fGrad.addColorStop(0,'#ffffff'); fGrad.addColorStop(0.4,'#38bdf8'); fGrad.addColorStop(1,'rgba(2,132,199,0)');
+    c.fillStyle = fGrad; [-6,6].forEach(oy=>{ c.beginPath(); c.moveTo(-16,oy-3); c.lineTo(-18-flameLen,oy); c.lineTo(-16,oy+3); c.closePath(); c.fill(); });
+    c.fillStyle = '#0ea5e9';
+    c.beginPath(); c.moveTo(10,-4); c.lineTo(2,-23); c.lineTo(-12,-19); c.lineTo(-4,-5); c.moveTo(10,4); c.lineTo(2,23); c.lineTo(-12,19); c.lineTo(-4,5); c.fill();
+    const hullGrad = c.createLinearGradient(0,-16,0,16); hullGrad.addColorStop(0,'#f8fafc'); hullGrad.addColorStop(0.5,'#cbd5e1'); hullGrad.addColorStop(1,'#64748b');
+    c.fillStyle = hullGrad;
+    c.beginPath(); c.moveTo(28,0); c.lineTo(10,-7); c.lineTo(-2,-19); c.lineTo(-14,-15); c.lineTo(-10,-6); c.lineTo(-20,-9); c.lineTo(-17,0); c.lineTo(-20,9); c.lineTo(-10,6); c.lineTo(-14,15); c.lineTo(-2,19); c.lineTo(10,7); c.closePath(); c.fill();
+    c.strokeStyle='#38bdf8'; c.lineWidth=1.4; c.stroke();
+    const glass = c.createLinearGradient(4,-4,16,4); glass.addColorStop(0,'#bae6fd'); glass.addColorStop(1,'#0284c7');
+    c.fillStyle = glass; c.beginPath(); c.ellipse(9,0,8,3.3,0,0,Math.PI*2); c.fill();
+    c.fillStyle='#7dd3fc'; c.beginPath(); c.arc(1,-21,2,0,Math.PI*2); c.arc(1,21,2,0,Math.PI*2); c.fill();
+  } else if (type === 'emerald') {
+    // 3. 翠綠幽靈 Emerald Phantom（雙尾流線翡翠隱形機）
+    const fGrad = c.createLinearGradient(-18,0,-18-flameLen,0);
+    fGrad.addColorStop(0,'#fff'); fGrad.addColorStop(0.4,'#4ade80'); fGrad.addColorStop(1,'rgba(22,163,74,0)');
+    c.fillStyle = fGrad; [-8,8].forEach(oy=>{ c.beginPath(); c.moveTo(-16,oy-3); c.lineTo(-18-flameLen,oy); c.lineTo(-16,oy+3); c.closePath(); c.fill(); });
+    c.fillStyle = '#065f46'; c.beginPath(); c.moveTo(28,0); c.lineTo(2,-24); c.lineTo(-18,-18); c.lineTo(-8,0); c.lineTo(-18,18); c.lineTo(2,24); c.closePath(); c.fill();
+    c.strokeStyle = '#4ade80'; c.lineWidth = 1.8; c.stroke();
+    c.fillStyle = '#a7f3d0'; c.beginPath(); c.ellipse(8,0,8,3,0,0,Math.PI*2); c.fill();
+  } else if (type === 'violet') {
+    // 4. 紫電雷神 Violet Tempest（紫金電弧雙翼機）
+    const fGrad = c.createLinearGradient(-18,0,-18-flameLen*1.1,0);
+    fGrad.addColorStop(0,'#fff'); fGrad.addColorStop(0.45,'#c084fc'); fGrad.addColorStop(1,'rgba(126,34,206,0)');
+    c.fillStyle = fGrad; [-6,6].forEach(oy=>{ c.beginPath(); c.moveTo(-16,oy-3.5); c.lineTo(-20-flameLen,oy); c.lineTo(-16,oy+3.5); c.closePath(); c.fill(); });
+    c.fillStyle = '#4c1d95'; c.beginPath(); c.moveTo(27,0); c.lineTo(12,-8); c.lineTo(-2,-24); c.lineTo(-16,-14); c.lineTo(-12,0); c.lineTo(-16,14); c.lineTo(-2,24); c.lineTo(12,8); c.closePath(); c.fill();
+    c.strokeStyle = '#e879f9'; c.lineWidth = 1.8; c.stroke();
+    c.fillStyle = '#fde047'; c.beginPath(); c.ellipse(9,0,7.5,3.2,0,0,Math.PI*2); c.fill();
+  } else if (type === 'seraph') {
+    // 5. 黃金女武神 Golden Seraph（白金六翼神機）
+    const fGrad = c.createLinearGradient(-20,0,-20-flameLen*1.3,0);
+    fGrad.addColorStop(0,'#fff'); fGrad.addColorStop(0.45,'#fbbf24'); fGrad.addColorStop(1,'rgba(245,158,11,0)');
+    c.fillStyle = fGrad; [-9,0,9].forEach(oy=>{ c.beginPath(); c.moveTo(-17,oy-3); c.lineTo(-22-flameLen*1.2,oy); c.lineTo(-17,oy+3); c.closePath(); c.fill(); });
+    c.fillStyle = '#fef3c7'; c.beginPath(); c.moveTo(30,0); c.lineTo(8,-8); c.lineTo(-4,-26); c.lineTo(-16,-20); c.lineTo(-8,-8); c.lineTo(-22,-13); c.lineTo(-16,0); c.lineTo(-22,13); c.lineTo(-8,8); c.lineTo(-16,20); c.lineTo(-4,26); c.lineTo(8,8); c.closePath(); c.fill();
+    c.strokeStyle = '#f59e0b'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#38bdf8'; c.beginPath(); c.ellipse(10,0,8.5,3.5,0,0,Math.PI*2); c.fill();
+  } else {
+    const fGrad = c.createLinearGradient(-18,0,-18-flameLen*1.15,0);
+    fGrad.addColorStop(0,'#fef08a'); fGrad.addColorStop(0.45,'#f97316'); fGrad.addColorStop(1,'rgba(220,38,38,0)');
+    c.fillStyle = fGrad; [-7,7].forEach(oy=>{ c.beginPath(); c.moveTo(-17,oy-3.5); c.lineTo(-20-flameLen*1.15,oy); c.lineTo(-17,oy+3.5); c.closePath(); c.fill(); });
+    c.fillStyle='#fbbf24'; c.fillRect(4,-14,14,2.5); c.fillRect(4,11.5,14,2.5);
+    const hullGrad = c.createLinearGradient(-20,-20,26,20); hullGrad.addColorStop(0,'#ef4444'); hullGrad.addColorStop(0.5,'#991b1b'); hullGrad.addColorStop(1,'#1e293b');
+    c.fillStyle = hullGrad;
+    c.beginPath(); c.moveTo(27,0); c.lineTo(12,-6); c.lineTo(-4,-22); c.lineTo(-16,-20); c.lineTo(-12,-9); c.lineTo(-22,-12); c.lineTo(-18,-3); c.lineTo(-18,3); c.lineTo(-22,12); c.lineTo(-12,9); c.lineTo(-16,20); c.lineTo(-4,22); c.lineTo(12,6); c.closePath(); c.fill();
+    c.strokeStyle='#fbbf24'; c.lineWidth=1.5; c.stroke();
+    c.strokeStyle='#f97316'; c.lineWidth=2; c.beginPath(); c.moveTo(-10,-14); c.lineTo(6,-5); c.moveTo(-10,14); c.lineTo(6,5); c.stroke();
+    const glass = c.createLinearGradient(4,-4,16,4); glass.addColorStop(0,'#fef08a'); glass.addColorStop(1,'#ea580c');
+    c.fillStyle = glass; c.beginPath(); c.ellipse(8,0,7.5,3.2,0,0,Math.PI*2); c.fill();
+  }
+  if (showCore) {
+    c.fillStyle='#ffffff'; c.beginPath(); c.arc(0,0,4.2,0,Math.PI*2); c.fill();
+    c.strokeStyle = type==='valkyrie'?'#38bdf8':'#34d399'; c.lineWidth=2; c.stroke();
+  }
+  c.restore();
+}
+
+/** 8 大關卡完全獨立的主題小怪與中型敵機外型（絕不共用） */
+function drawEnemy(c, e) {
+  const st = currentStage(), es = st.enemyStyle, theme = st.theme;
+  c.save(); c.translate(e.x, e.y);
+
+  if (e.type === 'sniper' && e.aimTimer > 0) {
+    c.save(); c.strokeStyle='rgba(255,23,68,0.85)'; c.lineWidth=1.8; c.setLineDash([8,6]);
+    c.beginPath(); c.moveTo(-22,0); c.lineTo(state.player.x-e.x, e.aimY-e.y); c.stroke(); c.restore();
+  }
+
+  const flash = e.hitFlash > 0;
+  if (e.type === 'supply') {
+    c.fillStyle=flash?'#fff':'#15803d'; c.beginPath(); c.roundRect(-22,-15,44,30,7); c.fill();
+    c.strokeStyle='#86efac'; c.lineWidth=2; c.stroke();
+    c.fillStyle='#fff'; c.font='bold 12px sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText('CHIP',0,1);
+    c.restore(); return;
+  }
+
+  const isMed = e.sizeClass === 'medium';
+  c.fillStyle = flash ? '#ffffff' : (isMed ? es.dark : es.body);
+  c.strokeStyle = es.trim;
+  c.lineWidth = isMed ? 2.2 : 1.6;
+
+  if (theme === 'clouds') {
+    // Stage 1 雲海前線：軍用噴射戰機 / 雙引擎重裝砲艇
+    if (!isMed) {
+      c.beginPath(); c.moveTo(-19,0); c.lineTo(14,-13); c.lineTo(8,0); c.lineTo(14,13); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = es.core; c.beginPath(); c.arc(-4,0,3.2,0,Math.PI*2); c.fill();
+    } else {
+      c.beginPath(); c.moveTo(-e.w*0.5,0); c.lineTo(-e.w*0.2,-e.h*0.48); c.lineTo(e.w*0.42,-e.h*0.4); c.lineTo(e.w*0.5,0); c.lineTo(e.w*0.42,e.h*0.4); c.lineTo(-e.w*0.2,e.h*0.48); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = es.core; c.fillRect(-e.w*0.32, -5, 16, 10);
+    }
+  } else if (theme === 'canyon') {
+    // Stage 2 峽谷基地：沙漠懸浮裝甲戰車 / 重型雙砲管步行機
+    if (!isMed) {
+      c.beginPath(); c.roundRect(-15,-11,30,22,4); c.fill(); c.stroke();
+      c.fillStyle = es.trim; c.fillRect(-23,-3,10,6); // 主砲管
+      c.fillStyle = es.core; c.beginPath(); c.arc(2,0,4,0,Math.PI*2); c.fill();
+    } else {
+      c.beginPath(); c.roundRect(-e.w*0.44,-e.h*0.44,e.w*0.88,e.h*0.88,6); c.fill(); c.stroke();
+      c.fillStyle = es.trim; c.fillRect(-e.w*0.56,-14,18,7); c.fillRect(-e.w*0.56,7,18,7);
+      c.fillStyle = es.core; c.beginPath(); c.arc(0,0,8,0,Math.PI*2); c.fill();
+    }
+  } else if (theme === 'cyber') {
+    // Stage 3 霓虹都會：賽博霓虹手裡劍無人機 / 駭客隱形雙翼機
+    if (!isMed) {
+      c.save(); c.rotate(e.t * 4);
+      c.beginPath(); c.moveTo(0,-16); c.lineTo(6,-5); c.lineTo(16,0); c.lineTo(6,5); c.lineTo(0,16); c.lineTo(-6,5); c.lineTo(-16,0); c.lineTo(-6,-5); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = es.core; c.beginPath(); c.arc(0,0,4,0,Math.PI*2); c.fill();
+      c.restore();
+    } else {
+      c.beginPath(); c.moveTo(-e.w*0.52,0); c.lineTo(0,-e.h*0.52); c.lineTo(e.w*0.46,-e.h*0.2); c.lineTo(e.w*0.2,0); c.lineTo(e.w*0.46,e.h*0.2); c.lineTo(0,e.h*0.52); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = es.core; c.beginPath(); c.arc(-8,0,6,0,Math.PI*2); c.fill();
+    }
+  } else if (theme === 'ocean') {
+    // Stage 4 深海平台：機械食人魚 / 機械水母砲艇
+    if (!isMed) {
+      c.beginPath(); c.ellipse(-2,0,16,10,0,0,Math.PI*2); c.fill(); c.stroke();
+      const tail = Math.sin(e.t*16)*4;
+      c.beginPath(); c.moveTo(12,0); c.lineTo(23,-9+tail); c.lineTo(23,9+tail); c.closePath(); c.fill();
+      c.fillStyle = es.core; c.beginPath(); c.arc(-9,-2,3.2,0,Math.PI*2); c.fill();
+    } else {
+      c.beginPath(); c.arc(-4,0,e.h*0.45,Math.PI*0.5,Math.PI*1.5); c.lineTo(e.w*0.35,-e.h*0.45); c.lineTo(e.w*0.35,e.h*0.45); c.closePath(); c.fill(); c.stroke();
+      c.strokeStyle = es.trim;
+      for (let ty=-14; ty<=14; ty+=7) { c.beginPath(); c.moveTo(e.w*0.35,ty); c.lineTo(e.w*0.55, ty + Math.sin(e.t*10+ty)*5); c.stroke(); }
+      c.fillStyle = es.core; c.beginPath(); c.arc(-10,0,6.5,0,Math.PI*2); c.fill();
+    }
+  } else if (theme === 'lava') {
+    // Stage 5 熔岩工廠：旋轉鋸齒熔爐機 / 熾熱鑽頭破甲艦
+    if (!isMed) {
+      c.save(); c.rotate(e.t * 7);
+      c.beginPath();
+      for (let i=0;i<12;i++) { const a=(Math.PI*2/12)*i, r=i%2===0?16:10; if(i===0)c.moveTo(Math.cos(a)*r,Math.sin(a)*r); else c.lineTo(Math.cos(a)*r,Math.sin(a)*r); }
+      c.closePath(); c.fill(); c.stroke(); c.restore();
+      c.fillStyle = es.core; c.beginPath(); c.arc(0,0,5,0,Math.PI*2); c.fill();
+    } else {
+      c.beginPath(); c.moveTo(-e.w*0.56,0); c.lineTo(-e.w*0.15,-e.h*0.48); c.lineTo(e.w*0.45,-e.h*0.42); c.lineTo(e.w*0.45,e.h*0.42); c.lineTo(-e.w*0.15,e.h*0.48); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = es.core; c.beginPath(); c.arc(-8,0,9,0,Math.PI*2); c.fill();
+    }
+  } else if (theme === 'orbital') {
+    // Stage 6 軌道電梯：太陽能雙翼衛星 / 航太重型軌道站
+    c.fillStyle = '#1d4ed8'; c.fillRect(-6, -e.h*0.65, 12, e.h*1.3);
+    c.strokeStyle = '#93c5fd'; c.strokeRect(-6, -e.h*0.65, 12, e.h*1.3);
+    c.fillStyle = flash ? '#fff' : (isMed ? es.dark : es.body);
+    c.strokeStyle = es.trim;
+    c.beginPath(); c.arc(0,0,isMed?e.h*0.42:11,0,Math.PI*2); c.fill(); c.stroke();
+    c.fillStyle = es.core; c.beginPath(); c.arc(-4,0,isMed?6:3.5,0,Math.PI*2); c.fill();
+  } else if (theme === 'space') {
+    // Stage 7 宇宙艦隊：銀紫飛碟戰機 / 三角星際驅逐艦
+    if (!isMed) {
+      c.beginPath(); c.ellipse(0,0,18,8,0,0,Math.PI*2); c.fill(); c.stroke();
+      c.fillStyle = es.core; c.beginPath(); c.arc(0,-2,5,Math.PI,0); c.fill();
+    } else {
+      c.beginPath(); c.moveTo(-e.w*0.54,0); c.lineTo(e.w*0.48,-e.h*0.5); c.lineTo(e.w*0.32,0); c.lineTo(e.w*0.48,e.h*0.5); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = es.core; c.beginPath(); c.arc(-4,0,7,0,Math.PI*2); c.fill();
+    }
+  } else if (theme === 'glacier') {
+    // Stage 9 極地冰原：冰晶菱形無人機 / 破冰重裝機
+    c.beginPath(); c.moveTo(-e.w*0.5,0); c.lineTo(0,-e.h*0.5); c.lineTo(e.w*0.5,0); c.lineTo(0,e.h*0.5); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = es.core; c.beginPath(); c.arc(0,0,isMed?7:4,0,Math.PI*2); c.fill();
+  } else if (theme === 'rift') {
+    // Stage 10 超維裂隙：相位三角幽靈 / 折躍稜鏡艦
+    c.globalAlpha = 0.65 + 0.35 * Math.abs(Math.sin(e.t*8));
+    c.beginPath(); c.moveTo(-e.w*0.5,0); c.lineTo(e.w*0.4,-e.h*0.5); c.lineTo(e.w*0.2,0); c.lineTo(e.w*0.4,e.h*0.5); c.closePath(); c.fill(); c.stroke();
+    c.globalAlpha = 1;
+  } else if (theme === 'solar') {
+    // Stage 11 恆星日冕：日冕火環機 / 恆星護衛艦
+    c.beginPath(); c.arc(0,0,isMed?e.h*0.45:13,0,Math.PI*2); c.fill(); c.stroke();
+    c.fillStyle = '#fef08a'; c.beginPath(); c.arc(-4,0,isMed?8:5,0,Math.PI*2); c.fill();
+  } else if (theme === 'abyss_throne') {
+    // Stage 12 終焉神殿：墮落熾天使機 / 審判聖殿艦
+    c.beginPath(); c.moveTo(-e.w*0.52,0); c.lineTo(0,-e.h*0.55); c.lineTo(e.w*0.45,-e.h*0.25); c.lineTo(e.w*0.45,e.h*0.25); c.lineTo(0,e.h*0.55); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#ef4444'; c.beginPath(); c.arc(-6,0,isMed?7:4,0,Math.PI*2); c.fill();
+  } else if (theme === 'junkyard') {
+    // Stage 13 機械墳場：雙鉗解體機
+    c.beginPath(); c.roundRect(-e.w*0.35,-e.h*0.42,e.w*0.8,e.h*0.84,4); c.fill(); c.stroke();
+    c.fillStyle = es.trim; c.fillRect(-e.w*0.56,-e.h*0.35,e.w*0.26,6); c.fillRect(-e.w*0.56,e.h*0.35-6,e.w*0.26,6);
+  } else if (theme === 'matrix') {
+    // Stage 14 量子矩陣：數碼雙層方塊核心
+    c.save(); c.rotate(e.t*3); c.strokeRect(-e.h*0.4,-e.h*0.4,e.h*0.8,e.h*0.8); c.fillRect(-e.h*0.25,-e.h*0.25,e.h*0.5,e.h*0.5); c.restore();
+  } else if (theme === 'toxic') {
+    // Stage 15 酸雨荒原：毒囊甲蟲
+    c.beginPath(); c.ellipse(0,0,e.w*0.46,e.h*0.44,0,0,Math.PI*2); c.fill(); c.stroke();
+    c.fillStyle = '#bef264'; c.beginPath(); c.arc(4,0,isMed?9:5,0,Math.PI*2); c.fill();
+  } else if (theme === 'blackhole') {
+    // Stage 16 重力黑洞：奇點引力環機
+    c.beginPath(); c.arc(0,0,isMed?e.h*0.38:10,0,Math.PI*2); c.fill(); c.stroke();
+    c.strokeStyle = '#fb923c'; c.beginPath(); c.ellipse(0,0,e.w*0.5,e.h*0.2,e.t*2,0,Math.PI*2); c.stroke();
+  } else if (theme === 'crimson_nebula') {
+    // Stage 17 緋紅星雲：血翼雙刃獵手
+    c.beginPath(); c.moveTo(-e.w*0.54,0); c.lineTo(e.w*0.2,-e.h*0.55); c.lineTo(e.w*0.48,-e.h*0.18); c.lineTo(0,0); c.lineTo(e.w*0.48,e.h*0.18); c.lineTo(e.w*0.2,e.h*0.55); c.closePath(); c.fill(); c.stroke();
+  } else if (theme === 'clockwork') {
+    // Stage 18 時間齒輪：黃金發條齒輪機
+    c.save(); c.rotate(e.t*5);
+    c.beginPath(); for(let i=0;i<10;i++){const a=(Math.PI*2/10)*i, r=i%2===0?e.h*0.52:e.h*0.32; if(i===0)c.moveTo(Math.cos(a)*r,Math.sin(a)*r); else c.lineTo(Math.cos(a)*r,Math.sin(a)*r);} c.closePath(); c.fill(); c.stroke(); c.restore();
+  } else if (theme === 'void_edge') {
+    // Stage 19 虛空邊境：反轉黑白裂隙體
+    c.beginPath(); c.moveTo(-e.w*0.5,0); c.lineTo(-e.w*0.1,-e.h*0.5); c.lineTo(e.w*0.5,-e.h*0.2); c.lineTo(e.w*0.1,e.h*0.5); c.closePath(); c.fill(); c.stroke();
+  } else if (theme === 'genesis') {
+    // Stage 20 創世星海：星辰光翼天使機
+    c.beginPath(); c.moveTo(-e.w*0.5,0); c.lineTo(0,-e.h*0.55); c.lineTo(e.w*0.5,0); c.lineTo(0,e.h*0.55); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = '#fde047'; c.beginPath(); c.arc(0,0,isMed?14:7,0,Math.PI*2); c.stroke();
+  } else {
+    // Stage 8 異星母巢：拍翼異星飛蟲 / 脈動眼魔母體
+    const flap = Math.sin(e.t * 18) * 7;
+    if (!isMed) {
+      c.beginPath(); c.ellipse(0,0,15,10,0,0,Math.PI*2); c.fill(); c.stroke();
+      c.strokeStyle = '#4ade80'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(0,-8); c.lineTo(14,-18+flap); c.moveTo(0,8); c.lineTo(14,18-flap); c.stroke();
+      c.fillStyle = '#bef264'; c.beginPath(); c.arc(-6,0,4.5,0,Math.PI*2); c.fill();
+    } else {
+      c.beginPath();
+      for (let i=0;i<10;i++) { const a=(Math.PI*2/10)*i+e.t; const r=i%2===0?e.w*0.46:e.w*0.3; if(i===0)c.moveTo(Math.cos(a)*r,Math.sin(a)*r); else c.lineTo(Math.cos(a)*r,Math.sin(a)*r); }
+      c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#bef264'; c.beginPath(); c.arc(-4,0,10,0,Math.PI*2); c.fill();
+      c.fillStyle = '#000'; c.beginPath(); c.arc(-7,0,4.5,0,Math.PI*2); c.fill();
+    }
+  }
+
+  if (isMed) {
+    const bw = Math.max(40, e.w*0.72), by = -e.h*0.5 - 10;
+    c.fillStyle='rgba(0,0,0,0.65)'; c.fillRect(-bw/2,by,bw,5);
+    c.fillStyle = es.trim; c.fillRect(-bw/2,by,bw*Math.max(0,e.hp/e.maxHp),5);
+  }
+  c.restore();
+}
+
+/** 8 大關卡 8 隻完全不同外型與氣場的專屬大魔王 */
+function drawBossDreadnought(c, bs) {
+  const enraged = bs.phase === 3, p2 = bs.phase >= 2, flash = bs.hitFlash > 0;
+  const accent = bs.stunTimer > 0 ? '#c084fc' : (enraged ? '#ef4444' : bs.color);
+
+  // 三階段極光巨砲（Stage 5 炎獄雙子為上下雙軌夾擊巨砲）
+  const laserOffsets = (bs.style === 'twins' || bs.style === 'void_twins' || bs.style === 'genesis_emperor') ? [-58, 58] : [0];
+  if (bs.laserState === 'charge') {
+    c.save();
+    c.strokeStyle = Math.floor(state.time*24)%2===0 ? 'rgba(255,23,68,0.95)' : 'rgba(251,191,36,0.7)';
+    c.lineWidth = 3; c.setLineDash([14, 10]);
+    laserOffsets.forEach(oy => {
+      c.beginPath(); c.moveTo(bs.x-65, bs.y+oy); c.lineTo(0, bs.y+oy); c.stroke();
+      c.fillStyle = 'rgba(239,68,68,0.35)'; c.beginPath(); c.arc(bs.x-65, bs.y+oy, Math.max(4, 16+Math.sin(state.time*30)*5), 0, Math.PI*2); c.fill();
+    });
+    c.restore();
+  } else if (bs.laserState === 'fire') {
+    c.save();
+    const lh = ((bs.style === 'twins' || bs.style === 'void_twins' || bs.style === 'genesis_emperor') ? 46 : 64) + Math.sin(state.time*50)*7;
+    laserOffsets.forEach(oy => {
+      c.fillStyle='rgba(239,68,68,0.45)'; c.fillRect(0, bs.y+oy-lh/2, bs.x-55, lh);
+      c.fillStyle='rgba(251,146,60,0.85)'; c.fillRect(0, bs.y+oy-lh*0.28, bs.x-55, lh*0.56);
+      c.fillStyle='#ffffff'; c.fillRect(0, bs.y+oy-lh*0.12, bs.x-55, lh*0.24);
+    });
+    c.restore();
+  }
+
+  c.save(); c.translate(bs.x, bs.y);
+  // Stage 3 幻影死神：隱形半透明閃爍效果
+  if (bs.style === 'stealth' && !bs.dying) {
+    c.globalAlpha = 0.42 + 0.58 * Math.abs(Math.sin(bs.t * 2.8));
+  }
+
+  const hullColor = flash ? '#ffffff' : (enraged ? '#5c1010' : '#1e293b');
+  c.fillStyle = hullColor; c.strokeStyle = accent; c.lineWidth = 3;
+
+  if (bs.style === 'carrier') {
+    // Stage 1：無畏級天空母艦「暴風之眼・改」（巨型前掠鉗形翼＋三噴焰）
+    const thrust = 22 + Math.sin(state.time*40)*8;
+    [-48, 0, 48].forEach(oy => {
+      c.fillStyle = accent; c.beginPath(); c.moveTo(85,oy-9); c.lineTo(112+thrust,oy); c.lineTo(85,oy+9); c.closePath(); c.fill();
+    });
+    c.fillStyle = hullColor;
+    c.beginPath(); c.moveTo(-104,-52); c.lineTo(-42,-86); c.lineTo(68,-78); c.lineTo(94,-40); c.lineTo(94,40); c.lineTo(68,78); c.lineTo(-42,86); c.lineTo(-104,52); c.lineTo(-68,28); c.lineTo(-86,0); c.lineTo(-68,-28); c.closePath(); c.fill(); c.stroke();
+  } else if (bs.style === 'mech') {
+    // Stage 2：雙足裝甲砲台「鐵壁巨神」（厚重機甲軀幹＋雙肩巨砲＋機械雙腿）
+    c.fillStyle = flash ? '#fff' : '#451a03';
+    c.fillRect(-20, 50, 26, 38); c.fillRect(24, 50, 26, 38); // 雙足
+    c.beginPath(); c.roundRect(-64, -56, 128, 112, 12); c.fill(); c.stroke(); // 軀幹
+    // 雙肩巨型加農砲
+    c.fillStyle = '#78350f';
+    c.fillRect(-105, -76, 85, 26); c.strokeRect(-105, -76, 85, 26);
+    c.fillRect(-105, 50, 85, 26);  c.strokeRect(-105, 50, 85, 26);
+    // 機械獨眼
+    c.fillStyle = '#ef4444'; c.fillRect(-52, -14, 34, 14);
+  } else if (bs.style === 'stealth') {
+    // Stage 3：變形隱形戰機「幻影死神」（銳利黑色三角隱形翼＋霓虹光刃）
+    c.fillStyle = flash ? '#fff' : '#0f0724';
+    c.beginPath(); c.moveTo(-112, 0); c.lineTo(35, -88); c.lineTo(88, -68); c.lineTo(42, 0); c.lineTo(88, 68); c.lineTo(35, 88); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = '#22d3ee'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(-90, 0); c.lineTo(45, -52); c.moveTo(-90, 0); c.lineTo(45, 52); c.stroke();
+  } else if (bs.style === 'kraken') {
+    // Stage 4：機械巨型章魚「深淵海怪」（圓頂機械頭盔＋6 條動態擺動觸手）
+    c.strokeStyle = accent; c.lineWidth = 10; c.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const baseY = -55 + i * 22;
+      const wave = Math.sin(bs.t * 4.5 + i * 1.1) * 26;
+      c.beginPath(); c.moveTo(-20, baseY); c.quadraticCurveTo(-75, baseY + wave, -112, baseY - wave * 0.6); c.stroke();
+    }
+    c.lineWidth = 3; c.fillStyle = flash ? '#fff' : '#115e59';
+    c.beginPath(); c.arc(16, 0, 68, 0, Math.PI*2); c.fill(); c.stroke();
+    c.fillStyle = '#fb7185'; c.beginPath(); c.arc(-18, -22, 10, 0, Math.PI*2); c.arc(-18, 22, 10, 0, Math.PI*2); c.fill();
+  } else if ((bs.style === 'twins' || bs.style === 'void_twins' || bs.style === 'genesis_emperor')) {
+    // Stage 5：雙核熔爐戰車「炎獄雙子」（上下雙機甲＋中間高壓電漿鎖鏈連結！）
+    const gap = 58;
+    // 中間連結電漿束
+    c.strokeStyle = '#fde047'; c.lineWidth = 8 + Math.sin(state.time*30)*3;
+    c.beginPath(); c.moveTo(0, -gap); c.lineTo(0, gap); c.stroke();
+    // 上下雙熔爐戰車
+    [-gap, gap].forEach(oy => {
+      c.fillStyle = flash ? '#fff' : '#450a0a';
+      c.beginPath(); c.moveTo(-88, oy); c.lineTo(-42, oy-30); c.lineTo(74, oy-26); c.lineTo(84, oy); c.lineTo(74, oy+26); c.lineTo(-42, oy+30); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#f97316'; c.beginPath(); c.arc(-28, oy, 13, 0, Math.PI*2); c.fill();
+    });
+  } else if (bs.style === 'train') {
+    // Stage 6：軌道列車砲「星環守衛」（三節裝甲砲車垂直聯結＋重型軌道砲）
+    [-58, 0, 58].forEach((oy, idx) => {
+      c.fillStyle = flash ? '#fff' : '#1e3a8a';
+      c.beginPath(); c.roundRect(-78, oy - 24, 156, 48, 8); c.fill(); c.stroke();
+      c.fillStyle = '#93c5fd'; c.fillRect(-98, oy - 6, 26, 12); // 每節獨立軌道砲口
+      c.fillStyle = '#f43f5e'; c.beginPath(); c.arc(0, oy, 9, 0, Math.PI*2); c.fill();
+    });
+  } else if (bs.style === 'flagship') {
+    // Stage 7：無畏級旗艦「蒼穹霸主」（星際大戰滅星者式巨大楔形戰艦＋藍光護盾）
+    c.fillStyle = flash ? '#fff' : '#1e1b4b';
+    c.beginPath(); c.moveTo(-118, 0); c.lineTo(94, -84); c.lineTo(78, -32); c.lineTo(100, 0); c.lineTo(78, 32); c.lineTo(94, 84); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#6366f1'; c.fillRect(-30, -28, 88, 12); c.fillRect(-30, 16, 88, 12);
+  } else if (bs.style === 'frost_dragon') {
+    // Stage 9：極地冰龍「霜寒利維坦」（尖銳冰晶龍翼＋冰霜核心）
+    c.fillStyle = flash ? '#fff' : '#0369a1';
+    c.beginPath(); c.moveTo(-116,0); c.lineTo(-30,-86); c.lineTo(80,-56); c.lineTo(35,0); c.lineTo(80,56); c.lineTo(-30,86); c.closePath(); c.fill(); c.stroke();
+  } else if (bs.style === 'dimension') {
+    // Stage 10：次元撕裂者「虛空幻影・賽特」（雙層錯位紫金菱形幾何體）
+    c.save(); c.rotate(bs.t*1.4); c.fillStyle = flash ? '#fff' : '#4a044e';
+    c.beginPath(); c.moveTo(0,-92); c.lineTo(92,0); c.lineTo(0,92); c.lineTo(-92,0); c.closePath(); c.fill(); c.stroke(); c.restore();
+  } else if (bs.style === 'solar_god') {
+    // Stage 11：太陽神機「赫利俄斯・核心」（16道光芒日輪）
+    c.save(); c.rotate(bs.t*0.9); c.fillStyle = flash ? '#fff' : '#92400e';
+    c.beginPath();
+    for (let i=0;i<16;i++) { const a=(Math.PI*2/16)*i, r=i%2===0?98:60; if(i===0)c.moveTo(Math.cos(a)*r,Math.sin(a)*r); else c.lineTo(Math.cos(a)*r,Math.sin(a)*r); }
+    c.closePath(); c.fill(); c.stroke(); c.restore();
+  } else if (bs.style === 'god_omega') {
+    // Stage 12：創世終焉機神「阿爾法・零」（黃金六翼審判神機＋雙層光環）
+    c.fillStyle = flash ? '#fff' : '#18181b';
+    c.beginPath(); c.moveTo(-120,0); c.lineTo(-20,-94); c.lineTo(96,-72); c.lineTo(54,0); c.lineTo(96,72); c.lineTo(-20,94); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = '#fbbf24'; c.lineWidth = 4; c.beginPath(); c.arc(0,0,74,0,Math.PI*2); c.stroke();
+  } else if (bs.style === 'scrap_titan') {
+    // Stage 13 廢鐵巨獸：雙巨型破碎鉗＋重裝鋼軀
+    c.fillStyle = flash ? '#fff' : '#292524';
+    c.beginPath(); c.roundRect(-84,-70,168,140,10); c.fill(); c.stroke();
+    c.fillStyle = '#d97706'; c.fillRect(-124,-66,52,22); c.fillRect(-124,44,52,22);
+  } else if (bs.style === 'quantum_core') {
+    // Stage 14 量子主宰：雙層反向旋轉數碼正方矩陣
+    for (let k=0; k<2; k++) { c.save(); c.rotate(bs.t*(k===0?1.5:-1.5)); c.fillStyle = flash?'#fff':'#022c22'; c.fillRect(-66+k*12,-66+k*12,132-k*24,132-k*24); c.strokeRect(-66+k*12,-66+k*12,132-k*24,132-k*24); c.restore(); }
+  } else if (bs.style === 'hydra_mech') {
+    // Stage 15 劇毒九頭蛇：三條動態毒龍首伸展
+    c.strokeStyle = '#a3e635'; c.lineWidth = 12; c.lineCap = 'round';
+    [-46, 0, 46].forEach((oy, i) => { const w = Math.sin(bs.t*5 + i*1.4)*20; c.beginPath(); c.moveTo(20, oy); c.quadraticCurveTo(-50, oy+w, -112, oy-w*0.5); c.stroke(); });
+    c.lineWidth = 3; c.fillStyle = flash?'#fff':'#1a2e05'; c.beginPath(); c.ellipse(26,0,62,76,0,0,Math.PI*2); c.fill(); c.stroke();
+  } else if (bs.style === 'blackhole_lord') {
+    // Stage 16 暗星克羅諾斯：中央吞噬黑洞＋雙斜向吸積光環
+    c.fillStyle = '#000'; c.beginPath(); c.arc(0,0,58,0,Math.PI*2); c.fill(); c.stroke();
+    c.strokeStyle = '#fb923c'; c.lineWidth = 5; c.beginPath(); c.ellipse(0,0,112,28,bs.t*0.8,0,Math.PI*2); c.stroke();
+    c.strokeStyle = '#c084fc'; c.beginPath(); c.ellipse(0,0,112,28,-bs.t*0.8,0,Math.PI*2); c.stroke();
+  } else if (bs.style === 'valkyrie_boss') {
+    // Stage 17 緋紅女武神：巨型緋紅光翼雙劍機甲
+    c.fillStyle = flash?'#fff':'#4c0519';
+    c.beginPath(); c.moveTo(-116,0); c.lineTo(-10,-96); c.lineTo(92,-76); c.lineTo(40,0); c.lineTo(92,76); c.lineTo(-10,96); c.closePath(); c.fill(); c.stroke();
+  } else if (bs.style === 'clock_titan') {
+    // Stage 18 永恆鐘擺：巨型旋轉黃金齒輪＋時針分針
+    c.save(); c.rotate(bs.t*1.2); c.fillStyle = flash?'#fff':'#451a03';
+    c.beginPath(); for(let i=0;i<16;i++){const a=(Math.PI*2/16)*i, r=i%2===0?96:72; if(i===0)c.moveTo(Math.cos(a)*r,Math.sin(a)*r); else c.lineTo(Math.cos(a)*r,Math.sin(a)*r);} c.closePath(); c.fill(); c.stroke(); c.restore();
+    c.strokeStyle='#fde047'; c.lineWidth=4; c.beginPath(); c.moveTo(0,0); c.lineTo(Math.cos(bs.t*3)*56, Math.sin(bs.t*3)*56); c.stroke();
+  } else if (bs.style === 'void_twins') {
+    // Stage 19 混沌與秩序：黑白雙生核心體
+    c.fillStyle = flash?'#fff':'#000000'; c.strokeStyle='#fff'; c.beginPath(); c.arc(0,-52,44,0,Math.PI*2); c.fill(); c.stroke();
+    c.fillStyle = flash?'#fff':'#f8fafc'; c.strokeStyle='#000'; c.beginPath(); c.arc(0,52,44,0,Math.PI*2); c.fill(); c.stroke();
+  } else if (bs.style === 'genesis_emperor') {
+    // Stage 20 創世機皇・歐米茄改：六翼黃金神體＋三層宇宙星環
+    for (let r=0; r<3; r++) { c.save(); c.rotate(bs.t*(r%2===0?1.6:-2.1)); c.strokeStyle=r===0?'#fde047':(r===1?'#38bdf8':'#e879f9'); c.lineWidth=4; c.setLineDash([22,12]); c.beginPath(); c.arc(0,0,104-r*18,0,Math.PI*2); c.stroke(); c.restore(); }
+    c.fillStyle = flash?'#fff':'#1e1b4b';
+    c.beginPath(); c.moveTo(-124,0); c.lineTo(-15,-98); c.lineTo(98,-76); c.lineTo(56,0); c.lineTo(98,76); c.lineTo(-15,98); c.closePath(); c.fill(); c.stroke();
+  } else {
+    // Stage 8：母巢主宰「虛空核心・歐米茄」
+    for (let ring = 0; ring < 3; ring++) {
+      c.save(); c.rotate(bs.t * (ring%2===0?1.8:-2.4));
+      c.strokeStyle = ring===0 ? '#4ade80' : (ring===1 ? '#c084fc' : '#f43f5e');
+      c.lineWidth = 4; c.setLineDash([18, 10]);
+      c.beginPath(); c.arc(0, 0, 86 - ring*16, 0, Math.PI*2); c.stroke();
+      c.restore();
+    }
+    c.fillStyle = flash ? '#fff' : '#2e1065';
+    c.beginPath(); c.arc(0, 0, 44, 0, Math.PI*2); c.fill(); c.stroke();
+    c.fillStyle = '#bef264'; c.beginPath(); c.arc(-10, 0, 20, 0, Math.PI*2); c.fill();
+    c.fillStyle = '#000'; c.beginPath(); c.arc(-16, 0, 9, 0, Math.PI*2); c.fill();
+  }
+
+  // 共用旋轉能量核心（雙子與歐米茄已有專屬核心則略過）
+  if (bs.style !== 'twins' && bs.style !== 'omega') {
+    c.save(); c.translate(-18, 0);
+    c.save(); c.rotate(bs.t*(enraged?5.5:2.6)); c.strokeStyle=accent; c.lineWidth=3; c.setLineDash([10,6]); c.beginPath(); c.arc(0,0,26,0,Math.PI*2); c.stroke(); c.restore();
+    const coreGrad = c.createRadialGradient(0,0,2,0,0,15);
+    coreGrad.addColorStop(0,'#ffffff'); coreGrad.addColorStop(0.5, accent); coreGrad.addColorStop(1,'rgba(0,0,0,0)');
+    c.fillStyle = coreGrad; c.beginPath(); c.arc(0,0,15,0,Math.PI*2); c.fill();
+    c.restore();
+  }
+
+  if (bs.shield > 0) {
+    c.strokeStyle = 'rgba(129, 140, 248, 0.85)'; c.lineWidth = 4; c.fillStyle = 'rgba(129, 140, 248, 0.16)';
+    c.beginPath(); c.arc(0, 0, 114, 0, Math.PI*2); c.fill(); c.stroke();
+  }
+  if (bs.stunTimer > 0) {
+    c.fillStyle='#e9d5ff'; c.font='bold 14px sans-serif'; c.textAlign='center';
+    c.fillText(`⚡ EMP 癱瘓 ${bs.stunTimer.toFixed(1)}s`, 0, -98);
+  }
+  c.restore();
+
+  const barW = 490, barX = (CANVAS_W - barW)/2, barY = 12;
+  const barColors = { 4:'#38bdf8', 3:'#f59e0b', 2:'#c084fc', 1:'#ef4444' };
+  const nextBgColors = { 4:'#78350f', 3:'#4c1d95', 2:'#7f1d1d', 1:'rgba(0,0,0,0.78)' };
+  c.fillStyle = nextBgColors[bs.barsLeft] || 'rgba(0,0,0,0.78)';
+  c.fillRect(barX, barY, barW, 16);
+  c.fillStyle = barColors[bs.barsLeft] || '#ef4444';
+  c.fillRect(barX, barY, barW * Math.max(0, bs.hp / bs.maxHp), 16);
+  if (bs.shield > 0) { c.fillStyle = '#818cf8'; c.fillRect(barX, barY, barW * Math.max(0, bs.shield / bs.maxShield), 5); }
+  c.strokeStyle = bs.berserk ? '#fde047' : '#fff'; c.lineWidth = 1.8; c.strokeRect(barX, barY, barW, 16);
+  c.fillStyle = bs.berserk ? '#fde047' : '#fff'; c.font = 'bold 12.5px sans-serif'; c.textAlign = 'center';
+  const defPct = Math.round(Math.min(0.42, bs.armorDef + (bs.berserk?0.05:0)) * 100);
+  const modeTag = bs.berserk ? '🔥 狂暴模式 (HP x1)' : `🛡 HP x${bs.barsLeft}`;
+  c.fillText(`S${state.stageIdx+1} BOSS：${bs.name} ｜ ${modeTag} ｜ 防禦 ${defPct}%`, CANVAS_W/2, barY + 28);
+}
+
+function draw() {
+  ctx.save();
+  if (state.shake > 0) ctx.translate((Math.random()-0.5)*state.shake, (Math.random()-0.5)*state.shake);
+
+  drawBackground(ctx);
+
+  hazards.forEachActive(h => {
+    if (h.type === 'lava') {
+      if (h.phase === 'warn') {
+        ctx.fillStyle = Math.floor(state.time*16)%2===0 ? 'rgba(239,68,68,0.28)' : 'rgba(251,146,60,0.14)';
+        ctx.fillRect(h.x - h.w/2, CANVAS_H - h.h, h.w, h.h);
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.strokeRect(h.x - h.w/2, CANVAS_H - h.h, h.w, h.h);
+      } else {
+        ctx.fillStyle = 'rgba(249,115,22,0.85)'; ctx.fillRect(h.x - h.w/2, CANVAS_H - h.h, h.w, h.h);
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(h.x - h.w*0.24, CANVAS_H - h.h, h.w*0.48, h.h);
+      }
+    } else if (h.type === 'mine') {
+      ctx.fillStyle = '#0f172a'; ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(h.x, h.y, 13, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(h.x, h.y, 4, 0, Math.PI*2); ctx.fill();
+    } else if (h.type === 'cross_laser') {
+      if (h.phase === 'warn') {
+        ctx.fillStyle = Math.floor(state.time*18)%2===0 ? 'rgba(239,68,68,0.28)' : 'rgba(129,140,248,0.14)';
+        ctx.fillRect(0, h.y - h.h/2, CANVAS_W, h.h);
+        ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([12, 8]);
+        ctx.beginPath(); ctx.moveTo(0, h.y); ctx.lineTo(CANVAS_W, h.y); ctx.stroke(); ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = 'rgba(129,140,248,0.55)'; ctx.fillRect(0, h.y - h.h/2, CANVAS_W, h.h);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, h.y - h.h*0.22, CANVAS_W, h.h*0.44);
+      }
+    } else if (h.type === 'spore') {
+      ctx.fillStyle = h.hitFlash > 0 ? '#ffffff' : 'rgba(74,222,128,0.38)';
+      ctx.beginPath(); ctx.arc(h.x, h.y, 17 + Math.sin(state.time*10)*2, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#4ade80'; ctx.strokeStyle = '#bef264'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(h.x, h.y, 11, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    } else if (h.type === 'gear') {
+      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(state.time*9);
+      ctx.fillStyle = '#fcd34d'; ctx.strokeStyle = '#78350f'; ctx.lineWidth = 2;
+      ctx.beginPath(); for(let i=0;i<10;i++){const a=(Math.PI*2/10)*i, r=i%2===0?16:10; if(i===0)ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r); else ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);} ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    } else if (h.type === 'ice') {
+      ctx.fillStyle = '#bae6fd'; ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(h.x-12, h.y+16); ctx.lineTo(h.x+4, h.y-16); ctx.lineTo(h.x+14, h.y-8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (h.type === 'debris') {
+      ctx.fillStyle = '#64748b'; ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(h.x, h.y, 13, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    }
+  });
+
+  items.forEachActive(it => {
+    if (it.type === 'C') {
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath(); ctx.moveTo(it.x,it.y-8); ctx.lineTo(it.x+6,it.y); ctx.lineTo(it.x,it.y+8); ctx.lineTo(it.x-6,it.y); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.stroke(); return;
+    }
+    let color = '#0284c7', label = it.type;
+    if (it.type === 'W') { const w = PRIMARY_WEAPONS[PRIMARY_ORDER[it.subIdx]]; color = w.color; label = w.name[0]; }
+    else if (it.type === 'S') { const s = SECONDARY_WEAPONS[SECONDARY_ORDER[it.subIdx]]; color = s.color; label = 'S'; }
+    else if (it.type === 'B') { color = '#d97706'; label = 'B'; }
+    else if (it.type === 'H') { color = '#16a34a'; label = '+H'; }
+    ctx.fillStyle = color; ctx.beginPath();
+    if (it.type === 'W' || it.type === 'S') ctx.roundRect(it.x-17, it.y-14, 34, 28, 7); else ctx.arc(it.x, it.y, 15, 0, Math.PI*2);
+    ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=2.5; ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.font='bold 14px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(label, it.x, it.y+1);
+  });
+
+  for (const arc of lightningArcs) {
+    ctx.save(); ctx.strokeStyle='#c084fc'; ctx.lineWidth=4; ctx.globalAlpha=Math.max(0, arc.life/0.12);
+    ctx.beginPath(); ctx.moveTo(arc.x1, arc.y1);
+    for (let i=1;i<4;i++) { const t=i/4; ctx.lineTo(arc.x1+(arc.x2-arc.x1)*t+(Math.random()-0.5)*22, arc.y1+(arc.y2-arc.y1)*t+(Math.random()-0.5)*22); }
+    ctx.lineTo(arc.x2, arc.y2); ctx.stroke(); ctx.strokeStyle='#fff'; ctx.lineWidth=1.6; ctx.stroke(); ctx.restore();
+  }
+
+  pBullets.forEachActive(b => {
+    const ang = Math.atan2(b.vy, b.vx);
+    ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);
+    if (b.type === 'vulcan') {
+      ctx.fillStyle='rgba(56,189,248,0.55)'; ctx.beginPath(); ctx.roundRect(-13,-4,26,8,4); ctx.fill();
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.roundRect(-10,-1.8,22,3.6,2); ctx.fill();
+    } else if (b.type === 'laser') {
+      ctx.fillStyle='rgba(14,165,233,0.5)'; ctx.fillRect(-30,-b.r,60,b.r*2);
+      ctx.fillStyle='#e0f2fe'; ctx.fillRect(-28,-b.r*0.42,56,b.r*0.84);
+    } else if (b.type === 'wave') {
+      ctx.strokeStyle='rgba(74,222,128,0.75)'; ctx.lineWidth=8; ctx.beginPath(); ctx.arc(-8,0,Math.max(1,b.r),-0.95,0.95); ctx.stroke();
+      ctx.strokeStyle='#fff'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(-8,0,Math.max(1,b.r),-0.85,0.85); ctx.stroke();
+    } else if (b.type === 'magma') {
+      ctx.fillStyle='rgba(251,146,60,0.6)'; ctx.beginPath(); ctx.arc(0,0,Math.max(1,b.r+3),0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#fef08a'; ctx.beginPath(); ctx.arc(2,0,Math.max(1,b.r*0.65),0,Math.PI*2); ctx.fill();
+    } else if (b.type === 'nuke_m') {
+      ctx.fillStyle='#fbbf24'; ctx.beginPath(); ctx.moveTo(14,0); ctx.lineTo(-10,-6); ctx.lineTo(-10,6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle='#fff'; ctx.fillRect(-6,-2,10,4);
+    } else if (b.type === 'missile') {
+      ctx.fillStyle='rgba(56,189,248,0.7)'; ctx.beginPath(); ctx.moveTo(-14,0); ctx.lineTo(-5,-3); ctx.lineTo(-5,3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle='#e0f2fe'; ctx.beginPath(); ctx.moveTo(9,0); ctx.lineTo(-5,-3.5); ctx.lineTo(-5,3.5); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillStyle=b.color; ctx.beginPath(); ctx.roundRect(-10,-2.5,20,5,3); ctx.fill();
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.roundRect(-7,-1.2,14,2.4,2); ctx.fill();
+    }
+    ctx.restore();
+  });
+
+  enemies.forEachActive(e => drawEnemy(ctx, e));
+  if (state.boss) drawBossDreadnought(ctx, state.boss);
+
+  const p = state.player;
+  if (state.running) {
+    if (p.secondary === 'orbit') {
+      for (const pod of getOrbitPodPositions()) {
+        ctx.save(); ctx.translate(pod.x, pod.y);
+        ctx.fillStyle='rgba(74,222,128,0.35)'; ctx.beginPath(); ctx.arc(0,0,12,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle='#4ade80'; ctx.beginPath(); ctx.arc(0,0,6,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.stroke(); ctx.restore();
+      }
+    }
+    if (state.feverTimer > 0) {
+      ctx.save(); ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 32 + Math.sin(state.time*20)*3, 0, Math.PI*2); ctx.stroke(); ctx.restore();
+    }
+    if (state.grazeFlash > 0) {
+      ctx.save(); ctx.strokeStyle = 'rgba(125,211,252,0.85)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, Math.PI*2); ctx.stroke();
+      ctx.fillStyle = '#7dd3fc'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('GRAZE!', p.x, p.y - 30); ctx.restore();
+    }
+    if (p.invuln <= 0 || Math.floor(state.time*20)%2===0) drawPlayerShip(ctx, selectedShip, p.x, p.y, p.bank, state.time, 1.05, true);
+  }
+
+  if (state.ultActive) {
+    const u = state.ultActive;
+    if (u.type === 'nuke') {
+      if (!u.exploded) {
+        ctx.strokeStyle='#fbbf24'; ctx.lineWidth=3.5;
+        ctx.beginPath(); ctx.arc(u.x, u.y, Math.max(2, 42*(u.delay/0.35)), 0, Math.PI*2); ctx.stroke();
+      } else {
+        const a = Math.max(0, 1 - u.r/u.maxR), rad = Math.max(1, u.r);
+        ctx.fillStyle=`rgba(254,240,138,${a*0.55})`; ctx.beginPath(); ctx.arc(u.x,u.y,rad,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle=`rgba(245,158,11,${a})`; ctx.lineWidth=12; ctx.stroke();
+      }
+    } else if (u.type === 'beam') {
+      const pulse = Math.sin(state.time*40)*10, h = 150 + pulse;
+      ctx.fillStyle='rgba(14,165,233,0.45)'; ctx.fillRect(p.x+20,p.y-h/2,CANVAS_W,h);
+      ctx.fillStyle='rgba(125,211,252,0.8)'; ctx.fillRect(p.x+20,p.y-h*0.3,CANVAS_W,h*0.6);
+      ctx.fillStyle='#fff'; ctx.fillRect(p.x+20,p.y-h*0.14,CANVAS_W,h*0.28);
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(p.x+28,p.y,Math.max(4,28+pulse*0.3),0,Math.PI*2); ctx.fill();
+    } else if (u.type === 'emp') {
+      const a = Math.max(0, u.timer/u.maxTimer);
+      ctx.fillStyle=`rgba(168,85,247,${a*0.28})`; ctx.fillRect(0,0,CANVAS_W,CANVAS_H);
+      ctx.strokeStyle=`rgba(216,180,254,${a})`; ctx.lineWidth=10;
+      ctx.beginPath(); ctx.arc(p.x,p.y,Math.max(1,u.r),0,Math.PI*2); ctx.stroke();
+    }
+  }
+
+  eBullets.forEachActive(b => {
+    ctx.save(); ctx.translate(b.x, b.y);
+    if (b.shape === 'diamond') {
+      ctx.rotate(b.rot); ctx.fillStyle=b.color; ctx.strokeStyle='#18040c'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(b.r+3,0); ctx.lineTo(0,-b.r*0.8); ctx.lineTo(-b.r-3,0); ctx.lineTo(0,b.r*0.8); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(0,0,b.r*0.42,0,Math.PI*2); ctx.fill();
+    } else if (b.shape === 'star') {
+      ctx.rotate(b.rot); ctx.fillStyle=b.color; ctx.strokeStyle='#18040c'; ctx.lineWidth=1.8;
+      ctx.beginPath();
+      for (let i=0;i<8;i++) { const rad=i%2===0?b.r+2.5:b.r*0.45, a=(Math.PI/4)*i; if(i===0)ctx.moveTo(Math.cos(a)*rad,Math.sin(a)*rad); else ctx.lineTo(Math.cos(a)*rad,Math.sin(a)*rad); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(0,0,b.r*0.4,0,Math.PI*2); ctx.fill();
+    } else {
+      ctx.fillStyle=b.color; ctx.strokeStyle='#18040c'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(0,0,b.r,0,Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(0,0,b.r*0.48,0,Math.PI*2); ctx.fill();
+    }
+    ctx.restore();
+  });
+
+  shockwaves.forEachActive(sw => {
+    ctx.save(); ctx.globalAlpha=Math.max(0, sw.life/sw.maxLife); ctx.strokeStyle=sw.color; ctx.lineWidth=4;
+    ctx.beginPath(); ctx.arc(sw.x,sw.y,Math.max(1,sw.r),0,Math.PI*2); ctx.stroke(); ctx.restore();
+  });
+  particles.forEachActive(pt => {
+    ctx.globalAlpha=Math.max(0, pt.life/pt.maxLife); ctx.fillStyle=pt.color;
+    ctx.beginPath(); ctx.arc(pt.x,pt.y,Math.max(0.5,pt.r),0,Math.PI*2); ctx.fill();
+  });
+  floatTexts.forEachActive(ft => {
+    ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+    ctx.fillStyle = ft.color; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(ft.text, ft.x, ft.y);
+  });
+  ctx.globalAlpha = 1;
+
+  if (state.bannerTimer > 0) {
+    ctx.save(); ctx.globalAlpha=Math.min(1, state.bannerTimer*1.5);
+    ctx.fillStyle='rgba(15,23,42,0.84)'; ctx.beginPath(); ctx.roundRect(CANVAS_W/2-220, CANVAS_H-58, 440, 32, 16); ctx.fill();
+    ctx.strokeStyle='#38bdf8'; ctx.lineWidth=1.5; ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.font='bold 13px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(state.bannerMsg, CANVAS_W/2, CANVAS_H-42); ctx.restore();
+  }
+
+  if (state.warningTimer > 0 && Math.floor(state.time*8)%2===0) {
+    const st = currentStage();
+    ctx.fillStyle='rgba(220,38,38,0.82)'; ctx.fillRect(0,CANVAS_H/2-38,CANVAS_W,76);
+    ctx.fillStyle='#fff'; ctx.font='bold 30px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(`⚠ WARNING! ${st.boss.name} 接近中 ⚠`, CANVAS_W/2, CANVAS_H/2);
+  }
+
+  if (state.running) {
+    const st = currentStage();
+    ctx.textAlign='left'; ctx.textBaseline='top';
+    ctx.fillStyle='#fff'; ctx.font='bold 15px sans-serif';
+    ctx.fillText(`SCORE: ${state.score.toLocaleString()}  (HI: ${SaveSys.data.highScore.toLocaleString()})`, 16, 10);
+    const pwObj = PRIMARY_WEAPONS[p.primary], swObj = SECONDARY_WEAPONS[p.secondary];
+    ctx.fillStyle = pwObj.color; ctx.font='bold 12px sans-serif';
+    ctx.fillText(`主武：${pwObj.name} Lv.${p.weaponLv} ｜ 次武：${swObj.name}`, 16, 30);
+    for (let i=0;i<p.maxHp;i++) {
+      ctx.fillStyle = i < p.hp ? '#38bdf8' : 'rgba(255,255,255,0.22)';
+      ctx.fillRect(16 + i*25, 49, 19, 8);
+    }
+    // 連擊倍率與擦彈計數
+    ctx.fillStyle = state.combo >= 5 ? '#fde047' : '#94a3b8';
+    ctx.font = 'bold 12px sans-serif';
+    const feverTxt = state.feverTimer > 0 ? ` ｜ 🔥FEVER ${state.feverTimer.toFixed(1)}s` : '';
+    ctx.fillText(`COMBO: ${state.combo} (x${getComboMul().toFixed(2)}) ｜ GRAZE: ${state.grazeCount}${feverTxt}`, 16, 63);
+    if (!state.boss) {
+      const pw=240, px=(CANVAS_W-pw)/2, py=14;
+      const pct = Math.min(1, state.stageElapsed / st.duration);
+      ctx.fillStyle='rgba(15,23,42,0.65)'; ctx.fillRect(px,py,pw,8);
+      ctx.fillStyle=st.palette.accent; ctx.fillRect(px,py,pw*pct,8);
+      ctx.strokeStyle='rgba(255,255,255,0.45)'; ctx.lineWidth=1; ctx.strokeRect(px,py,pw,8);
+      ctx.fillStyle='#e2e8f0'; ctx.font='11px sans-serif'; ctx.textAlign='center';
+      ctx.fillText(`STAGE ${st.id} ${st.name} (${Math.floor(state.stageElapsed)}s / ${st.duration}s)`, CANVAS_W/2, py+11);
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * ============================================================================
+ * 模組 10：8 大關卡連續戰役流程控制
+ * ============================================================================
+ */
+function renderShipSelectUI() {
+  const box = document.getElementById('ship-select-group');
+  if (!box) return;
+  box.innerHTML = SHIP_ORDER.map(id => {
+    const s = SHIPS[id];
+    const unlocked = isShipUnlocked(id);
+    const sel = selectedShip === id ? 'selected' : '';
+    const lockCls = unlocked ? '' : 'locked';
+    const sub = unlocked ? `<small>${s.desc}</small>` : `<span class="lock-tag">${s.lockMsg}</span>`;
+    return `<div class="ship-card ${s.cls} ${sel} ${lockCls}" onclick="selectShip('${id}')">
+      <canvas id="preview-${id}" class="ship-preview" width="100" height="64"></canvas>
+      <div class="ship-info"><b>${unlocked ? s.name : '🔒 ' + s.name}</b>${sub}</div>
+    </div>`;
+  }).join('');
+  SHIP_ORDER.forEach(id => {
+    const cv = document.getElementById('preview-' + id);
+    if (cv) {
+      const c = cv.getContext('2d');
+      c.clearRect(0, 0, 100, 64);
+      drawPlayerShip(c, id, 52, 32, 0, 1, 1.15, false);
+    }
+  });
+}
+renderShipSelectUI();
+
+function loadStage(idx, keepPlayer = false) {
+  state.stageIdx = Math.max(0, Math.min(STAGES.length - 1, idx));
+  const st = currentStage();
+  state.running = true; state.paused = false;
+  state.stageElapsed = 0; state.wave = 1; state.waveTimer = 0; state.stageScoreStart = keepPlayer ? state.score : 0; state.stageTookDamage = false; state.stageGrazeCount = 0;
+  waveSubTimer = 0.5; midEventDone = false; state.hazardCd = 3.2;
+  state.skyPhase = 0; state.lightningAlpha = 0; state.warningTimer = 0; state.shake = 0;
+  state.ultActive = null; state.boss = null; lightningArcs = []; state.scheduledEvents = [];
+
+  if (!keepPlayer) {
+    state.time = 0; state.score = 0; state.combo = 0; state.comboTimer = 0; state.grazeCount = 0; state.feverTimer = 0;
+    const shipBonusHp = selectedShip === 'seraph' ? 2 : (selectedShip === 'crimson' ? 1 : 0);
+    const shipMaxHp = state.diff.maxHp + shipBonusHp + Math.floor(SaveSys.getUpg('hp') / 2);
+    const sCfg = SHIPS[selectedShip] || SHIPS.valkyrie;
+    state.player = {
+      x: 140, y: CANVAS_H/2, prevY: CANVAS_H/2, bank: 0,
+      hp: shipMaxHp, maxHp: shipMaxHp, invuln: 1.0,
+      primary: sCfg.primary,
+      weaponLv: 1,
+      secondary: sCfg.secondary,
+      ultType: selectedStartUlt,
+      ultStocks: selectedShip === 'violet' ? 2 : 1, maxUltStocks: 3, ultCharge: 0,
+      shootCd: 0, subCd: 0.3, orbitAngle: 0
+    };
+  } else {
+    const shipBonusHp = selectedShip === 'seraph' ? 2 : (selectedShip === 'crimson' ? 1 : 0);
+    const newMaxHp = state.diff.maxHp + shipBonusHp + Math.floor(SaveSys.getUpg('hp') / 2);
+    state.player.maxHp = newMaxHp;
+    const healAmt = state.diffKey === 'hell' ? 1 : 2;
+    state.player.hp = Math.min(newMaxHp, state.player.hp + healAmt);
+    state.player.ultStocks = Math.min(state.player.maxUltStocks, state.player.ultStocks + 1);
+    state.player.invuln = 1.5;
+    if (selectedShip === 'seraph') state.feverTimer = 8.0;
+  }
+
+  pBullets.clear(); eBullets.clear(); enemies.clear(); items.clear(); particles.clear(); shockwaves.clear(); hazards.clear(); floatTexts.clear();
+  syncArmoryUI();
+  showBanner(`STAGE ${st.id}：${st.name} — 出擊！`);
+  document.getElementById('armory-panel').classList.add('hidden');
+  document.getElementById('screen-start').classList.add('hidden');
+  document.getElementById('screen-end').classList.add('hidden');
+  document.getElementById('hud-controls').classList.remove('hidden');
+  document.getElementById('btn-pause').textContent = '暫停';
+  AudioSys.startBgm('normal');
+}
+
+function startGame(diffKey) {
+  AudioSys.init();
+  state.diffKey = diffKey; state.diff = DIFFICULTY[diffKey];
+  loadStage(selectedStartStage - 1, false);
+}
+
+function onStageClear() {
+  state.running = false; state.scheduledEvents = []; AudioSys.stopBgm(); SaveSys.recordScore(state.score);
+  document.getElementById('hud-controls').classList.add('hidden');
+  document.getElementById('armory-panel').classList.add('hidden');
+  const st = currentStage(), isFinal = state.stageIdx >= STAGES.length - 1;
+  const stagePts = Math.max(0, state.score - state.stageScoreStart);
+  let earnedCoins = Math.max(10, Math.floor(stagePts / 350));
+  const bonusTags = [];
+  if (!state.stageTookDamage) { const b = Math.round(earnedCoins * 0.4); earnedCoins += b; bonusTags.push(`無傷+40%`); }
+  if (state.stageGrazeCount >= 25) { earnedCoins += 15; bonusTags.push(`擦彈達人+15🪙`); }
+  const bonusStr = bonusTags.length ? ` <span style="color:#4ade80;">(${bonusTags.join('・')})</span>` : '';
+  SaveSys.addCoins(earnedCoins);
+  document.getElementById('end-title').textContent = isFinal ? '🏆 ALL 20 STAGES CLEAR! 🏆' : `STAGE ${st.id} CLEAR!`;
+  let unlockMsg = '';
+  if (isFinal) {
+    const newlyUnlocked = SaveSys.markDiffCleared(state.diffKey);
+    if (newlyUnlocked) {
+      const unlockedName = state.diffKey === 'easy' ? '翠綠幽靈' : (state.diffKey === 'normal' ? '紫電雷神' : '黃金女武神');
+      unlockMsg = `<br><span style="color:#fde047;font-weight:bold;">🎉 隱藏戰機【${unlockedName}】已解鎖！可至主選單選用！</span>`;
+    }
+  }
+  const rank = state.player.hp >= state.player.maxHp ? 'S' : (state.player.hp >= 2 ? 'A' : 'B');
+  SaveSys.recordScore(state.score);
+  SaveSys.recordRank(st.id, rank);
+  document.getElementById('end-stats').innerHTML =
+    `擊破魔王：<b>${st.boss.name}</b><br>` +
+    `總分：<b>${state.score.toLocaleString()}</b> ｜ 本關獲得：<b style="color:#fde047;">+${earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${SaveSys.data.coins.toLocaleString()}</b>) ｜ 評價：<b style="color:#fbbf24;font-size:22px;">${rank}</b>` +
+    (isFinal ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜全破《雷電：蒼穹風暴》全部 20 大關卡！</span>' + unlockMsg : '<br><span style="color:#7dd3fc;">可先進入「機庫改裝」強化戰機，再挑戰下一關！</span>');
+
+  document.getElementById('end-actions').innerHTML = isFinal
+    ? `<button class="btn" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);" onclick="openHangar('end')">🔧 機庫改裝</button><button class="btn btn-normal" onclick="showStartScreen()">返回主選單</button><button class="btn btn-easy" onclick="startGame(state.diffKey)">從頭再挑戰</button>`
+    : `<button class="btn" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);" onclick="openHangar('end')">🔧 機庫改裝</button><button class="btn btn-easy" onclick="loadStage(state.stageIdx + 1, true)">進入 Stage ${st.id + 1}：${STAGES[state.stageIdx + 1].name} ➔</button><button class="btn btn-normal" onclick="showStartScreen()">返回選單</button>`;
+  document.getElementById('screen-end').classList.remove('hidden');
+}
+
+function endGame(victory) {
+  if (victory) { onStageClear(); return; }
+  state.running = false; state.scheduledEvents = []; AudioSys.stopBgm(); SaveSys.recordScore(state.score);
+  document.getElementById('hud-controls').classList.add('hidden');
+  document.getElementById('armory-panel').classList.add('hidden');
+  const st = currentStage();
+  document.getElementById('end-title').textContent = 'MISSION FAILED';
+  const stagePts = Math.max(0, state.score - state.stageScoreStart);
+  const earnedCoins = Math.floor(stagePts / 600); // 陣亡僅領取少量補貼金幣
+  SaveSys.addCoins(earnedCoins);
+  document.getElementById('end-stats').innerHTML =
+    `陣亡關卡：Stage ${st.id} ${st.name} ｜ 難度：${state.diff.name}<br>` +
+    `最終分數：<b>${state.score.toLocaleString()}</b> ｜ 獲得金幣：<b style="color:#fde047;">+${earnedCoins} 🪙</b> (持有 <b id="end-coins-val">${SaveSys.data.coins.toLocaleString()}</b>)`;
+  document.getElementById('end-actions').innerHTML =
+    `<button class="btn" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);" onclick="openHangar('end')">🔧 機庫改裝</button>` +
+    `<button class="btn btn-easy" onclick="loadStage(state.stageIdx, false)">重試 Stage ${st.id}</button>` +
+    `<button class="btn btn-normal" onclick="showStartScreen()">更換戰機 / 選關</button>`;
+  document.getElementById('screen-end').classList.remove('hidden');
+}
+
+function showStartScreen() { AudioSys.stopBgm(); renderShipSelectUI(); renderStartStageButtons(); document.getElementById('screen-end').classList.add('hidden'); document.getElementById('screen-start').classList.remove('hidden'); }
+
+let lastTime = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  try { update(dt); draw(); } catch (err) { console.error('Game loop error:', err); }
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
