@@ -1,15 +1,23 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { currentStage, showBanner, type GameState } from '../game/gameState';
+import { spriteLoader } from '../renderer/spriteLoader';
 import { audioSys } from '../systems/audioSystem';
-import { addScore, getAtkMul } from '../systems/grazeFeverSystem';
+import { addScore, addUltCharge, getAtkMul } from '../systems/grazeFeverSystem';
 import { spawnEnemy } from './enemy';
-import { spawnExplosion, spawnShockwave, type GamePools } from './pools';
+import {
+  spawnExplosion,
+  spawnFloatText,
+  spawnShockwave,
+  spawnSmokeSpark,
+  type GamePools,
+} from './pools';
 
 export function spawnBoss(state: GameState): void {
   const st = currentStage(state);
   const bCfg = st.boss;
   // 4 條獨立血條＋平滑裝甲防禦力 (Stage 1: 12% 減傷 → Stage 20: 36% 減傷)
   const barHp = Math.round(bCfg.hp * state.diff.bossHpMul * 0.36);
+  const turretHp = Math.max(45, Math.round(barHp * 0.42));
   const armorDef = Math.min(0.36, 0.12 + state.stageIdx * 0.013);
   const hasShield =
     bCfg.style === 'flagship' ||
@@ -17,7 +25,10 @@ export function spawnBoss(state: GameState): void {
     bCfg.style === 'genesis_emperor' ||
     bCfg.style === 'quantum_core';
 
+  spriteLoader.preloadBoss(st.id);
+
   state.boss = {
+    stageId: st.id,
     name: bCfg.name,
     style: bCfg.style,
     color: bCfg.color,
@@ -51,6 +62,30 @@ export function spawnBoss(state: GameState): void {
     stunTimer: 0,
     dying: false,
     dieTimer: 0,
+    turrets: [
+      {
+        id: 0,
+        label: '上方',
+        ox: -48,
+        oy: -64,
+        hp: turretHp,
+        maxHp: turretHp,
+        destroyed: false,
+        hitFlash: 0,
+        smokeCd: 0,
+      },
+      {
+        id: 1,
+        label: '下方',
+        ox: -48,
+        oy: 64,
+        hp: turretHp,
+        maxHp: turretHp,
+        destroyed: false,
+        hitFlash: 0,
+        smokeCd: 0,
+      },
+    ],
   };
   audioSys.startBgm('boss', state.stageIdx, () => state.running && !state.paused);
 }
@@ -78,6 +113,74 @@ export function applyDamageToBoss(
   audioSys.hit();
 }
 
+export function applyDamageToBossTurret(
+  state: GameState,
+  pools: GamePools,
+  turretIdx: 0 | 1,
+  dmg: number,
+  isUlt = false,
+  pierceDef = 0,
+  onUltChanged?: () => void
+): boolean {
+  const bs = state.boss;
+  if (!bs || bs.dying) return false;
+  const turret = bs.turrets[turretIdx];
+  if (!turret || turret.destroyed) return false;
+
+  const defRate = Math.max(0, bs.armorDef * 0.5 * (1 - pierceDef));
+  const atkScale = isUlt ? 1.0 : getAtkMul(state);
+  const realDmg = Math.max(0.4, dmg * atkScale * (1 - defRate));
+
+  turret.hp -= realDmg;
+  turret.hitFlash = 0.08;
+  // 連帶造成 25% 結構傷害至魔王本體
+  if (bs.shield <= 0) {
+    bs.hp -= realDmg * 0.25;
+  }
+
+  if (turret.hp <= 0) {
+    turret.hp = 0;
+    turret.destroyed = true;
+    turret.smokeCd = 0;
+
+    const tx = bs.x + turret.ox;
+    const ty = bs.y + turret.oy;
+    spawnExplosion(pools, tx, ty, 24, '#f97316', 240);
+    spawnExplosion(pools, tx, ty, 12, '#fde047', 160);
+    spawnShockwave(pools, tx, ty, 130, '#fbbf24');
+    spawnSmokeSpark(pools, tx, ty);
+    state.shake = Math.max(state.shake, 11);
+    audioSys.explosion(true);
+
+    // 部位破壞額外分數 + 大絕充能 + 噴出大量金幣
+    const bonusPts = 1500 + state.stageIdx * 200;
+    addScore(state, bonusPts);
+    addUltCharge(state, 18, onUltChanged);
+
+    for (let i = 0; i < 8; i++) {
+      const a = Math.PI * 0.55 + (Math.PI * 0.9 * i) / 7 + (Math.random() - 0.5) * 0.25;
+      const spd = 150 + Math.random() * 140;
+      pools.items.spawn((it) => {
+        it.x = tx;
+        it.y = ty;
+        it.vx = Math.cos(a) * spd;
+        it.vy = Math.sin(a) * spd;
+        it.type = 'G';
+        it.subIdx = 0;
+        it.cycleTimer = 0;
+        it.t = 0;
+      });
+    }
+
+    spawnFloatText(pools, tx, ty - 14, `部位破壞! +${bonusPts}`, '#fde047');
+    showBanner(state, `💥 部位破壞！${turret.label}副砲摧毀（停止射擊・噴出大量金幣！）`);
+    return true;
+  }
+
+  audioSys.hit();
+  return false;
+}
+
 export function updateBoss(
   state: GameState,
   pools: GamePools,
@@ -91,6 +194,19 @@ export function updateBoss(
 
   if (bs.hitFlash > 0) bs.hitFlash -= dt;
   if (bs.stunTimer > 0) bs.stunTimer -= dt;
+
+  // 更新副砲受擊閃爍與已破壞副砲持續冒黑煙火星
+  for (const turret of bs.turrets) {
+    if (turret.hitFlash > 0) turret.hitFlash -= dt;
+    if (turret.destroyed && !bs.dying) {
+      turret.smokeCd -= dt;
+      if (turret.smokeCd <= 0) {
+        spawnSmokeSpark(pools, bs.x + turret.ox, bs.y + turret.oy);
+        turret.smokeCd = 0.065 + Math.random() * 0.045;
+      }
+    }
+  }
+
   if (bs.maxShield > 0 && bs.shield <= 0 && !bs.dying) {
     bs.shieldCd -= dt;
     if (bs.shieldCd <= 0) {
@@ -482,15 +598,18 @@ export function updateBoss(
     }
   }
 
-  // === 2. 副砲狙擊齊射 ===
+  // === 2. 副砲狙擊齊射（部位破壞後該側停止射擊）===
   bs.turretCd -= dt * state.diff.fireRateMul;
   if (bs.turretCd <= 0) {
-    [-64, 64].forEach((oy) => {
-      const ang = Math.atan2(p.y - (bs.y + oy), p.x - (bs.x - 45));
+    for (const turret of bs.turrets) {
+      if (turret.destroyed) continue;
+      const tx = bs.x + turret.ox;
+      const ty = bs.y + turret.oy;
+      const ang = Math.atan2(p.y - ty, p.x - (bs.x - 45));
       const spd = (275 + state.stageIdx * 5) * state.diff.bulletSpeedMul;
       pools.eBullets.spawn((b) => {
-        b.x = bs.x - 48;
-        b.y = bs.y + oy;
+        b.x = tx;
+        b.y = ty;
         b.vx = Math.cos(ang) * spd;
         b.vy = Math.sin(ang) * spd;
         b.r = 7.5;
@@ -504,9 +623,12 @@ export function updateBoss(
         b.age = 0;
         b.splitTimer = 0;
       });
-    });
+    }
     if (bs.phase >= 2 || bs.style === 'stealth') {
-      [-30, 0, 30].forEach((oy) => {
+      const diamondOffsets: number[] = [0];
+      if (!bs.turrets[0].destroyed) diamondOffsets.push(-30);
+      if (!bs.turrets[1].destroyed) diamondOffsets.push(30);
+      diamondOffsets.forEach((oy) => {
         const ang = Math.atan2(p.y - (bs.y + oy), p.x - (bs.x - 55));
         const spd = (315 + state.stageIdx * 5) * state.diff.bulletSpeedMul;
         pools.eBullets.spawn((b) => {

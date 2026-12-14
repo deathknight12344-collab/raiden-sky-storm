@@ -32,7 +32,20 @@ export interface PlayerState {
   orbitAngle: number;
 }
 
+export interface BossTurret {
+  id: 0 | 1;
+  label: '上方' | '下方';
+  ox: number;
+  oy: number;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+  hitFlash: number;
+  smokeCd: number;
+}
+
 export interface BossState {
+  stageId: number;
   name: string;
   style: BossStyle;
   color: string;
@@ -66,6 +79,7 @@ export interface BossState {
   stunTimer: number;
   dying: boolean;
   dieTimer: number;
+  turrets: [BossTurret, BossTurret];
 }
 
 export type ActiveUlt =

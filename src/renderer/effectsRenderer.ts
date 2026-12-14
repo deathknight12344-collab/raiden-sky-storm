@@ -149,6 +149,30 @@ export function drawItems(ctx: CanvasRenderingContext2D, pools: GamePools): void
       ctx.stroke();
       return;
     }
+    if (it.type === 'G') {
+      const spin = 0.55 + 0.45 * Math.abs(Math.cos(it.t * 10));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlowSprite(ctx, '#fbbf24', it.x, it.y, 18, 0.75);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(it.x, it.y);
+      ctx.scale(spin, 1);
+      ctx.fillStyle = '#f59e0b';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$', 0, 0.5);
+      ctx.restore();
+      return;
+    }
     let color = '#0284c7';
     let label: string = it.type;
     if (it.type === 'W') {
@@ -476,6 +500,26 @@ export function drawParticlesAndShockwaves(
   ctx: CanvasRenderingContext2D,
   pools: GamePools
 ): void {
+  // Pass 1: Dark billowing smoke clouds in standard blending (not additive)
+  ctx.save();
+  pools.particles.forEachActive((pt) => {
+    if (pt.kind !== 'smoke') return;
+    const a = Math.max(0, pt.life / pt.maxLife);
+    const r = Math.max(2, pt.r);
+    ctx.globalAlpha = a * 0.72;
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = a * 0.45;
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.arc(pt.x - r * 0.18, pt.y - r * 0.15, r * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+
+  // Pass 2: Additive neon shockwaves, explosion glows, and crackling sparks
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
@@ -500,6 +544,7 @@ export function drawParticlesAndShockwaves(
 
   // Neon bloom explosion particles + luminous spark streaks
   pools.particles.forEachActive((pt) => {
+    if (pt.kind === 'smoke') return;
     const a = Math.max(0, pt.life / pt.maxLife);
     const r = Math.max(0.6, pt.r * (0.45 + 0.55 * a));
     if (pt.kind === 'spark') {

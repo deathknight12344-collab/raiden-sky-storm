@@ -26,10 +26,11 @@ export type EnemyType =
   | 'supply';
 
 export type EnemySizeClass = 'small' | 'medium' | 'special';
-export type ItemType = 'W' | 'S' | 'B' | 'H' | 'C';
+export type ItemType = 'W' | 'S' | 'B' | 'H' | 'C' | 'G';
 export type HazardType = 'mine' | 'lava' | 'debris' | 'cross_laser' | 'spore' | 'ice' | 'gear';
 export type HazardPhase = 'warn' | 'active' | 'erupt' | 'fire';
-export type ParticleKind = 'glow' | 'spark';
+export type ParticleKind = 'glow' | 'spark' | 'smoke';
+export type BulletHitTargetId = number | 'BOSS' | 'TURRET_0' | 'TURRET_1';
 
 export interface PlayerBullet extends Poolable {
   x: number;
@@ -41,7 +42,7 @@ export interface PlayerBullet extends Poolable {
   r: number;
   life: number;
   pierce: boolean;
-  hitIds: Set<number | 'BOSS'> | null;
+  hitIds: Set<BulletHitTargetId> | null;
   aoe: number;
   burn: number;
   pierceDef: number;
@@ -399,3 +400,36 @@ export function spawnShockwave(
     sw.maxLife = 0.25;
   });
 }
+
+export function spawnSmokeSpark(pools: GamePools, x: number, y: number): void {
+  // Billowing dark smoke puff drifting backwards and upward
+  pools.particles.spawn((p) => {
+    p.x = x + (Math.random() - 0.5) * 12;
+    p.y = y + (Math.random() - 0.5) * 10;
+    p.vx = -38 - Math.random() * 34;
+    p.vy = -28 - Math.random() * 26;
+    p.r = 6 + Math.random() * 6;
+    p.color = Math.random() < 0.5 ? '#1e293b' : '#334155';
+    p.life = 0.55 + Math.random() * 0.4;
+    p.maxLife = p.life;
+    p.kind = 'smoke';
+  });
+
+  // Intermittent bright crackling sparks from damaged turret mount
+  if (Math.random() < 0.65) {
+    const a = Math.PI + (Math.random() - 0.5) * 2.2;
+    const s = 90 + Math.random() * 140;
+    pools.particles.spawn((p) => {
+      p.x = x + (Math.random() - 0.5) * 8;
+      p.y = y + (Math.random() - 0.5) * 8;
+      p.vx = Math.cos(a) * s;
+      p.vy = Math.sin(a) * s;
+      p.r = 1.8 + Math.random() * 2.0;
+      p.color = Math.random() < 0.5 ? '#fb923c' : '#fde047';
+      p.life = 0.18 + Math.random() * 0.22;
+      p.maxLife = p.life;
+      p.kind = 'spark';
+    });
+  }
+}
+
