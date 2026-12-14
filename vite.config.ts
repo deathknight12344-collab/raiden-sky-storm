@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  base: './',
+  base: '/raiden-sky-storm/',
   build: {
     target: 'es2020',
     outDir: 'dist',
