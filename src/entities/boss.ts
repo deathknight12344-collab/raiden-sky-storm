@@ -5,6 +5,7 @@ import { audioSys } from '../systems/audioSystem';
 import { addScore, addUltCharge, getAtkMul } from '../systems/grazeFeverSystem';
 import { spawnEnemy } from './enemy';
 import {
+  spawnBossBerserkSmoke,
   spawnExplosion,
   spawnFloatText,
   spawnShockwave,
@@ -62,6 +63,8 @@ export function spawnBoss(state: GameState): void {
     stunTimer: 0,
     dying: false,
     dieTimer: 0,
+    berserkSmokeCd: 0,
+    berserkArcCd: 0,
     turrets: [
       {
         id: 0,
@@ -222,27 +225,76 @@ export function updateBoss(
     bs.maxHp = Math.round(bs.maxHp * 1.08);
     bs.hp = bs.maxHp;
     bs.hitFlash = 0.35;
-    state.shake = 16;
+    state.shake = 18;
+    // 破甲 / 狂暴慢動作頓幀 0.08 秒 + 全畫面色差閃光震波
+    state.hitStopTimer = 0.08;
+    state.chromaticFlashTimer = 0.36;
     pools.eBullets.clear();
 
     if (bs.barsLeft === 3) {
       bs.phase = 2;
-      spawnShockwave(pools, bs.x, bs.y, 240, '#f59e0b');
+      state.chromaticColor = '#f59e0b';
+      spawnShockwave(pools, bs.x, bs.y, 260, '#f59e0b');
+      spawnShockwave(pools, bs.x, bs.y, 140, '#fef08a');
+      spawnExplosion(pools, bs.x, bs.y, 18, '#fbbf24', 240);
       audioSys.explosion(true);
       showBanner(state, `⚠ ${bs.name} 外層裝甲擊破！(剩餘 3 條血)`);
     } else if (bs.barsLeft === 2) {
       bs.phase = 2;
-      spawnShockwave(pools, bs.x, bs.y, 280, '#c084fc');
+      state.chromaticColor = '#c084fc';
+      spawnShockwave(pools, bs.x, bs.y, 300, '#c084fc');
+      spawnShockwave(pools, bs.x, bs.y, 165, '#f0abfc');
+      spawnExplosion(pools, bs.x, bs.y, 24, '#c084fc', 260);
       audioSys.explosion(true);
       showBanner(state, `⚡ ${bs.name} 核心覺醒，彈幕加速！(剩餘 2 條血)`);
     } else if (bs.barsLeft === 1) {
       bs.berserk = true;
       bs.phase = 3;
-      state.shake = 22;
-      spawnShockwave(pools, bs.x, bs.y, 360, '#ef4444');
-      spawnExplosion(pools, bs.x, bs.y, 32, '#ef4444', 300);
+      state.shake = 24;
+      state.chromaticColor = '#ef4444';
+      spawnShockwave(pools, bs.x, bs.y, 380, '#ef4444');
+      spawnShockwave(pools, bs.x, bs.y, 210, '#fde047');
+      spawnExplosion(pools, bs.x, bs.y, 36, '#ef4444', 320);
+      spawnExplosion(pools, bs.x, bs.y, 16, '#fbbf24', 220);
       audioSys.nuke();
       showBanner(state, `🔥 終極警告！${bs.name} 進入【狂暴模式】最後一條血條！`);
+    }
+  }
+
+  // 魔王破損冒煙與【狂暴模式】常駐紅色閃電演出
+  if (!bs.dying && (bs.berserk || bs.barsLeft <= 2)) {
+    bs.berserkSmokeCd -= dt;
+    if (bs.berserkSmokeCd <= 0) {
+      spawnBossBerserkSmoke(
+        pools,
+        bs.x + (Math.random() - 0.5) * bs.w * 0.72,
+        bs.y + (Math.random() - 0.5) * bs.h * 0.72
+      );
+      bs.berserkSmokeCd = bs.berserk
+        ? 0.055 + Math.random() * 0.035
+        : 0.13 + Math.random() * 0.06;
+    }
+
+    if (bs.berserk) {
+      bs.berserkArcCd -= dt;
+      if (bs.berserkArcCd <= 0) {
+        const a1 = Math.random() * Math.PI * 2;
+        const a2 = a1 + (Math.random() < 0.5 ? 1 : -1) * (0.7 + Math.random() * 1.4);
+        const rx = bs.w * 0.46;
+        const ry = bs.h * 0.46;
+        if (state.bossArcs.length < 10) {
+          state.bossArcs.push({
+            x1: bs.x + Math.cos(a1) * rx * (0.45 + Math.random() * 0.55),
+            y1: bs.y + Math.sin(a1) * ry * (0.45 + Math.random() * 0.55),
+            x2: bs.x + Math.cos(a2) * rx * (0.75 + Math.random() * 0.35),
+            y2: bs.y + Math.sin(a2) * ry * (0.75 + Math.random() * 0.35),
+            life: 0.14,
+            maxLife: 0.14,
+            color: Math.random() < 0.75 ? '#ef4444' : '#f97316',
+          });
+        }
+        bs.berserkArcCd = 0.05 + Math.random() * 0.055;
+      }
     }
   }
 

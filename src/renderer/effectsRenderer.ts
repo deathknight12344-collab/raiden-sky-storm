@@ -216,53 +216,99 @@ export function drawItems(ctx: CanvasRenderingContext2D, pools: GamePools): void
 }
 
 export function drawLightningArcs(ctx: CanvasRenderingContext2D, state: GameState): void {
-  if (state.lightningArcs.length === 0) return;
+  const hasPlayerArcs = state.lightningArcs.length > 0;
+  const hasBossArcs = state.bossArcs.length > 0;
+  if (!hasPlayerArcs && !hasBossArcs) return;
+
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
   for (const arc of state.lightningArcs) {
-    const alpha = Math.max(0, arc.life / 0.12);
+    const alpha = Math.max(0, arc.life / 0.13);
     const pts: [number, number][] = [[arc.x1, arc.y1]];
-    for (let i = 1; i < 4; i++) {
-      const t = i / 4;
+    for (let i = 1; i < 5; i++) {
+      const t = i / 5;
       pts.push([
-        arc.x1 + (arc.x2 - arc.x1) * t + (Math.random() - 0.5) * 22,
-        arc.y1 + (arc.y2 - arc.y1) * t + (Math.random() - 0.5) * 22,
+        arc.x1 + (arc.x2 - arc.x1) * t + (Math.random() - 0.5) * 24,
+        arc.y1 + (arc.y2 - arc.y1) * t + (Math.random() - 0.5) * 24,
       ]);
     }
     pts.push([arc.x2, arc.y2]);
 
-    // Outer neon violet aura
-    ctx.globalAlpha = alpha * 0.42;
-    ctx.strokeStyle = '#a855f7';
-    ctx.lineWidth = 10;
+    // Multi-layer additive violet/magenta/white lightning bolt
+    ctx.globalAlpha = alpha * 0.35;
+    ctx.strokeStyle = '#9333ea';
+    ctx.lineWidth = 14;
     ctx.beginPath();
     ctx.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
     ctx.stroke();
 
-    // Mid electric magenta arc
-    ctx.globalAlpha = alpha * 0.92;
+    ctx.globalAlpha = alpha * 0.9;
     ctx.strokeStyle = '#e879f9';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4.6;
     ctx.stroke();
 
-    // White-hot plasma core
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    // Endpoint impact bloom
-    drawGlowSprite(ctx, '#c084fc', arc.x2, arc.y2, 22, alpha * 0.85);
+    // Branching secondary micro-arc from midpoint
+    const mid = pts[2];
+    ctx.globalAlpha = alpha * 0.65;
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(mid[0], mid[1]);
+    ctx.lineTo(mid[0] + (Math.random() - 0.5) * 34, mid[1] + (Math.random() - 0.5) * 34);
+    ctx.stroke();
+
+    drawGlowSprite(ctx, '#c084fc', arc.x1, arc.y1, 14, alpha * 0.65);
+    drawGlowSprite(ctx, '#e879f9', arc.x2, arc.y2, 28, alpha * 0.92);
   }
+
+  // 魔王狂暴周身常駐紅色高壓閃電
+  for (const arc of state.bossArcs) {
+    const alpha = Math.max(0, arc.life / Math.max(0.01, arc.maxLife));
+    const pts: [number, number][] = [[arc.x1, arc.y1]];
+    for (let i = 1; i < 4; i++) {
+      const t = i / 4;
+      pts.push([
+        arc.x1 + (arc.x2 - arc.x1) * t + (Math.random() - 0.5) * 20,
+        arc.y1 + (arc.y2 - arc.y1) * t + (Math.random() - 0.5) * 20,
+      ]);
+    }
+    pts.push([arc.x2, arc.y2]);
+
+    ctx.globalAlpha = alpha * 0.4;
+    ctx.strokeStyle = arc.color;
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.strokeStyle = '#fb7185';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    drawGlowSprite(ctx, arc.color, arc.x2, arc.y2, 18, alpha * 0.8);
+  }
+
   ctx.restore();
 }
 
 export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePools): void {
-  // Pass 1: Batched additive neon bloom halos & beams (60 FPS zero shadowBlur)
+  // Batched additive neon bloom pass (locked 60 FPS, zero shadowBlur)
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   pools.pBullets.forEachActive((b) => {
@@ -272,62 +318,84 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
     ctx.rotate(ang);
 
     if (b.type === 'vulcan') {
-      drawGlowSprite(ctx, '#38bdf8', 0, 0, 17, 0.55);
-      ctx.fillStyle = 'rgba(56,189,248,0.68)';
+      drawGlowSprite(ctx, '#38bdf8', 0, 0, 19, 0.62);
+      ctx.fillStyle = 'rgba(56,189,248,0.34)';
       ctx.beginPath();
-      ctx.roundRect(-15, -4.5, 30, 9, 4.5);
+      ctx.roundRect(-20, -6, 36, 12, 6);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(125,211,252,0.82)';
+      ctx.beginPath();
+      ctx.roundRect(-15, -4.2, 30, 8.4, 4.2);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.roundRect(-11, -1.9, 24, 3.8, 2);
       ctx.fill();
     } else if (b.type === 'laser') {
-      // Wide neon outer glow + electric cyan mid + blinding white filament
-      ctx.fillStyle = 'rgba(14,165,233,0.32)';
-      ctx.fillRect(-38, -b.r * 1.9, 76, b.r * 3.8);
-      ctx.fillStyle = 'rgba(56,189,248,0.72)';
-      ctx.fillRect(-33, -b.r * 1.05, 66, b.r * 2.1);
-      ctx.fillStyle = '#f0f9ff';
-      ctx.fillRect(-30, -b.r * 0.45, 60, b.r * 0.9);
-      drawGlowSprite(ctx, '#38bdf8', 24, 0, b.r * 2.6, 0.78);
+      // Multi-layer high-contrast additive plasma laser beam
+      const laserGrad = ctx.createLinearGradient(0, -b.r * 2.5, 0, b.r * 2.5);
+      laserGrad.addColorStop(0, 'rgba(14,165,233,0)');
+      laserGrad.addColorStop(0.28, 'rgba(14,165,233,0.45)');
+      laserGrad.addColorStop(0.5, 'rgba(125,211,252,0.92)');
+      laserGrad.addColorStop(0.72, 'rgba(14,165,233,0.45)');
+      laserGrad.addColorStop(1, 'rgba(14,165,233,0)');
+      ctx.fillStyle = laserGrad;
+      ctx.fillRect(-42, -b.r * 2.5, 84, b.r * 5.0);
+
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(-34, -b.r * 0.62, 68, b.r * 1.24);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-30, -b.r * 0.32, 62, b.r * 0.64);
+      drawGlowSprite(ctx, '#38bdf8', 28, 0, b.r * 3.1, 0.9);
     } else if (b.type === 'wave') {
       const r = Math.max(1, b.r);
       ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(74,222,128,0.34)';
-      ctx.lineWidth = 16;
+      // Trailing emerald energy wake + triple-layer additive crescent
+      ctx.strokeStyle = 'rgba(34,197,94,0.22)';
+      ctx.lineWidth = 24;
       ctx.beginPath();
-      ctx.arc(-8, 0, r, -0.98, 0.98);
+      ctx.arc(-11, 0, r, -1.0, 1.0);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(74,222,128,0.85)';
-      ctx.lineWidth = 8;
+
+      ctx.strokeStyle = 'rgba(74,222,128,0.52)';
+      ctx.lineWidth = 13;
       ctx.beginPath();
-      ctx.arc(-8, 0, r, -0.95, 0.95);
+      ctx.arc(-8, 0, r, -0.96, 0.96);
       ctx.stroke();
+
+      ctx.strokeStyle = '#86efac';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.arc(-8, 0, r, -0.92, 0.92);
+      ctx.stroke();
+
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(-8, 0, r, -0.85, 0.85);
+      ctx.arc(-8, 0, r, -0.84, 0.84);
       ctx.stroke();
+      drawGlowSprite(ctx, '#4ade80', r - 8, 0, r * 0.85, 0.55);
     } else if (b.type === 'magma') {
       const r = Math.max(1, b.r);
-      drawGlowSprite(ctx, '#f97316', 0, 0, r * 2.5, 0.85);
-      ctx.fillStyle = 'rgba(251,146,60,0.72)';
+      drawGlowSprite(ctx, '#ef4444', -3, 0, r * 3.1, 0.72);
+      drawGlowSprite(ctx, '#fb923c', 1, 0, r * 2.4, 0.92);
+      ctx.fillStyle = 'rgba(251,146,60,0.82)';
       ctx.beginPath();
-      ctx.arc(0, 0, r + 3, 0, Math.PI * 2);
+      ctx.arc(0, 0, r + 3.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
-      ctx.arc(2, 0, Math.max(1, r * 0.68), 0, Math.PI * 2);
+      ctx.arc(2, 0, Math.max(1, r * 0.72), 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(3, 0, Math.max(1, r * 0.34), 0, Math.PI * 2);
+      ctx.arc(3, 0, Math.max(1, r * 0.38), 0, Math.PI * 2);
       ctx.fill();
     } else if (b.type === 'nuke_m') {
-      drawGlowSprite(ctx, '#fbbf24', -6, 0, 22, 0.8);
+      drawGlowSprite(ctx, '#fbbf24', -6, 0, 26, 0.88);
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
-      ctx.moveTo(15, 0);
+      ctx.moveTo(16, 0);
       ctx.lineTo(-10, -6.5);
       ctx.lineTo(-10, 6.5);
       ctx.closePath();
@@ -335,10 +403,10 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(-6, -2.2, 11, 4.4);
     } else if (b.type === 'missile') {
-      drawGlowSprite(ctx, '#38bdf8', -8, 0, 15, 0.7);
-      ctx.fillStyle = 'rgba(56,189,248,0.85)';
+      drawGlowSprite(ctx, '#38bdf8', -9, 0, 18, 0.78);
+      ctx.fillStyle = 'rgba(56,189,248,0.88)';
       ctx.beginPath();
-      ctx.moveTo(-16, 0);
+      ctx.moveTo(-18, 0);
       ctx.lineTo(-5, -3.5);
       ctx.lineTo(-5, 3.5);
       ctx.closePath();
@@ -351,7 +419,7 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       ctx.closePath();
       ctx.fill();
     } else {
-      drawGlowSprite(ctx, b.color, 0, 0, 15, 0.55);
+      drawGlowSprite(ctx, b.color, 0, 0, 17, 0.62);
       ctx.fillStyle = b.color;
       ctx.beginPath();
       ctx.roundRect(-11, -3, 22, 6, 3);
@@ -585,6 +653,65 @@ export function drawParticlesAndShockwaves(
     ctx.fillText(ft.text, ft.x, ft.y);
   });
   ctx.globalAlpha = 1;
+}
+
+export function drawChromaticShockFlash(
+  ctx: CanvasRenderingContext2D,
+  state: GameState
+): void {
+  if (state.chromaticFlashTimer <= 0) return;
+  const ratio = Math.max(0, Math.min(1, state.chromaticFlashTimer / 0.36));
+  const split = 10 + ratio * 22;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Full-screen chromatic core pulse
+  ctx.globalAlpha = ratio * 0.24;
+  ctx.fillStyle = state.chromaticColor;
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Cyan / Red RGB chromatic aberration edge bands (arcade impact split)
+  const leftGrad = ctx.createLinearGradient(0, 0, split * 4.5, 0);
+  leftGrad.addColorStop(0, `rgba(56,189,248,${(ratio * 0.65).toFixed(3)})`);
+  leftGrad.addColorStop(1, 'rgba(56,189,248,0)');
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = leftGrad;
+  ctx.fillRect(0, 0, split * 4.5, CANVAS_H);
+
+  const rightGrad = ctx.createLinearGradient(CANVAS_W - split * 4.5, 0, CANVAS_W, 0);
+  rightGrad.addColorStop(0, 'rgba(239,68,68,0)');
+  rightGrad.addColorStop(1, `rgba(239,68,68,${(ratio * 0.68).toFixed(3)})`);
+  ctx.fillStyle = rightGrad;
+  ctx.fillRect(CANVAS_W - split * 4.5, 0, split * 4.5, CANVAS_H);
+
+  // Top & bottom chromatic rim flash
+  const topGrad = ctx.createLinearGradient(0, 0, 0, split * 2.5);
+  topGrad.addColorStop(0, `rgba(56,189,248,${(ratio * 0.42).toFixed(3)})`);
+  topGrad.addColorStop(1, 'rgba(56,189,248,0)');
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(0, 0, CANVAS_W, split * 2.5);
+
+  const botGrad = ctx.createLinearGradient(0, CANVAS_H - split * 2.5, 0, CANVAS_H);
+  botGrad.addColorStop(0, 'rgba(239,68,68,0)');
+  botGrad.addColorStop(1, `rgba(239,68,68,${(ratio * 0.45).toFixed(3)})`);
+  ctx.fillStyle = botGrad;
+  ctx.fillRect(0, CANVAS_H - split * 2.5, CANVAS_W, split * 2.5);
+
+  // Sharp RGB glitch scanline tears during the initial hit-stop impact peak
+  if (ratio > 0.45) {
+    const tearAlpha = (ratio - 0.45) * 0.85;
+    for (let i = 0; i < 4; i++) {
+      const sy = ((state.time * 920 + i * 137) % (CANVAS_H - 40)) + 20;
+      const sh = 3 + (i % 3) * 3;
+      ctx.fillStyle = `rgba(56,189,248,${(tearAlpha * 0.45).toFixed(3)})`;
+      ctx.fillRect(0, sy - 2, CANVAS_W, sh);
+      ctx.fillStyle = `rgba(244,63,94,${(tearAlpha * 0.45).toFixed(3)})`;
+      ctx.fillRect(0, sy + 2, CANVAS_W, sh);
+    }
+  }
+
+  ctx.restore();
 }
 
 export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameState): void {

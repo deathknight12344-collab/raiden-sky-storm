@@ -1,14 +1,56 @@
+import type { PlayerAfterimage } from '../game/gameState';
 import type { ShipId } from '../game/types';
 import { drawGlowSprite } from './glowCache';
 import { spriteLoader } from './spriteLoader';
 
-const THRUSTER_COLORS: Record<ShipId, string> = {
+export const SHIP_GLOW_COLORS: Record<ShipId, string> = {
   valkyrie: '#38bdf8',
   crimson: '#f97316',
   emerald: '#4ade80',
   violet: '#c084fc',
   seraph: '#fbbf24',
 };
+
+/** Draws a sleek additive neon afterimage silhouette behind high-speed or FEVER fighters */
+export function drawPlayerAfterimage(
+  c: CanvasRenderingContext2D,
+  type: ShipId,
+  ghost: PlayerAfterimage
+): void {
+  const ratio = Math.max(0, ghost.life / Math.max(0.001, ghost.maxLife));
+  c.save();
+  c.translate(ghost.x, ghost.y);
+  c.scale(1.04, 1.04 * (1 - Math.abs(ghost.bank) * 0.14));
+  c.globalCompositeOperation = 'lighter';
+  c.globalAlpha = ratio * 0.42;
+
+  drawGlowSprite(c, ghost.color, -6, 0, 26, 0.72);
+
+  const sprite = spriteLoader.getShipSprite(type);
+  if (sprite) {
+    const aspect = sprite.naturalHeight / Math.max(1, sprite.naturalWidth);
+    const drawW = 64;
+    const drawH = Math.min(58, drawW * aspect);
+    c.drawImage(sprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+  } else {
+    c.fillStyle = ghost.color;
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.moveTo(28, 0);
+    c.lineTo(8, -8);
+    c.lineTo(-4, -22);
+    c.lineTo(-17, -15);
+    c.lineTo(-12, 0);
+    c.lineTo(-17, 15);
+    c.lineTo(-4, 22);
+    c.lineTo(8, 8);
+    c.closePath();
+    c.fill();
+    c.stroke();
+  }
+  c.restore();
+}
 
 export function drawPlayerShip(
   c: CanvasRenderingContext2D,
@@ -18,19 +60,33 @@ export function drawPlayerShip(
   bank = 0,
   time = 0,
   scale = 1,
-  showCore = true
+  showCore = true,
+  thrustBoost = 0,
+  feverActive = false
 ): void {
   c.save();
   c.translate(x, y);
   c.scale(scale, scale * (1 - Math.abs(bank) * 0.14));
 
-  const flameLen = 16 + Math.sin(time * 45) * 6;
-  const glowColor = THRUSTER_COLORS[type] || '#38bdf8';
+  const boostScale = 1 + Math.max(0, thrustBoost) * 0.65 + (feverActive ? 0.35 : 0);
+  const flameLen = (18 + Math.sin(time * 48) * 6) * boostScale;
+  const glowColor = feverActive ? '#fde047' : SHIP_GLOW_COLORS[type] || '#38bdf8';
 
-  // Additive neon thruster bloom
+  // Multi-layer additive plasma thruster plume & exhaust glow
   c.save();
   c.globalCompositeOperation = 'lighter';
-  drawGlowSprite(c, glowColor, -20, 0, 22 + Math.sin(time * 35) * 3, 0.58);
+  drawGlowSprite(c, glowColor, -20 - flameLen * 0.25, 0, 24 + flameLen * 0.45, 0.72);
+  const plumeGrad = c.createLinearGradient(-15, 0, -24 - flameLen * 1.45, 0);
+  plumeGrad.addColorStop(0, '#ffffff');
+  plumeGrad.addColorStop(0.32, glowColor);
+  plumeGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = plumeGrad;
+  c.beginPath();
+  c.moveTo(-15, -7);
+  c.lineTo(-24 - flameLen * 1.45, 0);
+  c.lineTo(-15, 7);
+  c.closePath();
+  c.fill();
   c.restore();
 
   const sprite = spriteLoader.getShipSprite(type);
@@ -47,9 +103,9 @@ export function drawPlayerShip(
     c.fillStyle = fGrad;
     [-6, 6].forEach((oy) => {
       c.beginPath();
-      c.moveTo(-16, oy - 3);
+      c.moveTo(-16, oy - 3.2);
       c.lineTo(-18 - flameLen, oy);
-      c.lineTo(-16, oy + 3);
+      c.lineTo(-16, oy + 3.2);
       c.closePath();
       c.fill();
     });
@@ -107,9 +163,9 @@ export function drawPlayerShip(
     c.fillStyle = fGrad;
     [-8, 8].forEach((oy) => {
       c.beginPath();
-      c.moveTo(-16, oy - 3);
+      c.moveTo(-16, oy - 3.2);
       c.lineTo(-18 - flameLen, oy);
-      c.lineTo(-16, oy + 3);
+      c.lineTo(-16, oy + 3.2);
       c.closePath();
       c.fill();
     });
@@ -138,9 +194,9 @@ export function drawPlayerShip(
     c.fillStyle = fGrad;
     [-6, 6].forEach((oy) => {
       c.beginPath();
-      c.moveTo(-16, oy - 3.5);
+      c.moveTo(-16, oy - 3.6);
       c.lineTo(-20 - flameLen, oy);
-      c.lineTo(-16, oy + 3.5);
+      c.lineTo(-16, oy + 3.6);
       c.closePath();
       c.fill();
     });
@@ -171,9 +227,9 @@ export function drawPlayerShip(
     c.fillStyle = fGrad;
     [-9, 0, 9].forEach((oy) => {
       c.beginPath();
-      c.moveTo(-17, oy - 3);
+      c.moveTo(-17, oy - 3.2);
       c.lineTo(-22 - flameLen * 1.2, oy);
-      c.lineTo(-17, oy + 3);
+      c.lineTo(-17, oy + 3.2);
       c.closePath();
       c.fill();
     });
@@ -208,9 +264,9 @@ export function drawPlayerShip(
     c.fillStyle = fGrad;
     [-7, 7].forEach((oy) => {
       c.beginPath();
-      c.moveTo(-17, oy - 3.5);
+      c.moveTo(-17, oy - 3.6);
       c.lineTo(-20 - flameLen * 1.15, oy);
-      c.lineTo(-17, oy + 3.5);
+      c.lineTo(-17, oy + 3.6);
       c.closePath();
       c.fill();
     });
@@ -261,7 +317,7 @@ export function drawPlayerShip(
   if (showCore) {
     c.save();
     c.globalCompositeOperation = 'lighter';
-    drawGlowSprite(c, type === 'valkyrie' ? '#38bdf8' : '#34d399', 0, 0, 11, 0.72);
+    drawGlowSprite(c, type === 'valkyrie' ? '#38bdf8' : '#34d399', 0, 0, 13, 0.82);
     c.restore();
     c.fillStyle = '#ffffff';
     c.beginPath();

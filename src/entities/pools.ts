@@ -433,3 +433,71 @@ export function spawnSmokeSpark(pools: GamePools, x: number, y: number): void {
   }
 }
 
+/** Metallic impact sparks + micro expanding halo ring when bullets hit armor */
+export function spawnArmorHitFX(
+  pools: GamePools,
+  x: number,
+  y: number,
+  color = '#fde047',
+  sparkCount = 4
+): void {
+  // Micro expanding ring
+  pools.shockwaves.spawn((sw) => {
+    sw.x = x;
+    sw.y = y;
+    sw.r = 3;
+    sw.maxR = 16 + Math.random() * 10;
+    sw.color = color;
+    sw.life = 0.14;
+    sw.maxLife = 0.14;
+  });
+
+  // Directional ricochet metallic sparks spraying backward-diagonally
+  for (let i = 0; i < sparkCount; i++) {
+    const a = Math.PI + (Math.random() - 0.5) * 2.1;
+    const s = 140 + Math.random() * 190;
+    pools.particles.spawn((p) => {
+      p.x = x;
+      p.y = y;
+      p.vx = Math.cos(a) * s;
+      p.vy = Math.sin(a) * s;
+      p.r = 1.4 + Math.random() * 1.6;
+      p.color = i === 0 ? '#ffffff' : i % 2 === 0 ? '#fde047' : color;
+      p.life = 0.12 + Math.random() * 0.14;
+      p.maxLife = p.life;
+      p.kind = 'spark';
+    });
+  }
+}
+
+/** Heavy crimson embers & black smoke emitted continuously from berserk/damaged boss hull */
+export function spawnBossBerserkSmoke(pools: GamePools, x: number, y: number): void {
+  pools.particles.spawn((p) => {
+    p.x = x;
+    p.y = y;
+    p.vx = -55 - Math.random() * 45;
+    p.vy = -34 - Math.random() * 28;
+    p.r = 7 + Math.random() * 7;
+    p.color = Math.random() < 0.55 ? '#18181b' : '#3f1d1d';
+    p.life = 0.6 + Math.random() * 0.45;
+    p.maxLife = p.life;
+    p.kind = 'smoke';
+  });
+  if (Math.random() < 0.75) {
+    const a = Math.random() * Math.PI * 2;
+    const s = 95 + Math.random() * 165;
+    pools.particles.spawn((p) => {
+      p.x = x;
+      p.y = y;
+      p.vx = Math.cos(a) * s;
+      p.vy = Math.sin(a) * s;
+      p.r = 1.8 + Math.random() * 2.2;
+      p.color = Math.random() < 0.55 ? '#ef4444' : '#fde047';
+      p.life = 0.16 + Math.random() * 0.22;
+      p.maxLife = p.life;
+      p.kind = 'spark';
+    });
+  }
+}
+
+

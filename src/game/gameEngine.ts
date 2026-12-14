@@ -16,6 +16,7 @@ import {
 } from '../entities/player';
 import { createGamePools, type GamePools } from '../entities/pools';
 import { GameRenderer } from '../renderer/renderer';
+import { SHIP_GLOW_COLORS } from '../renderer/shipRenderer';
 import { audioSys } from '../systems/audio';
 import { updateGrazeFeverTimers } from '../systems/grazeFeverSystem';
 import { InputSystem, type GamepadMoveVector } from '../systems/inputSystem';
@@ -196,9 +197,15 @@ export class GameEngine {
     s.lightningAlpha = 0;
     s.warningTimer = isBossRush ? 0.9 : 0;
     s.shake = 0;
+    s.hitStopTimer = 0;
+    s.chromaticFlashTimer = 0;
+    s.chromaticColor = '#ef4444';
+    s.afterimageCd = 0;
+    s.afterimages = [];
     s.ultActive = null;
     s.boss = null;
     s.lightningArcs = [];
+    s.bossArcs = [];
     s.scheduledEvents = [];
 
     const shipBonusHp = s.selectedShip === 'seraph' ? 2 : s.selectedShip === 'crimson' ? 1 : 0;
@@ -216,8 +223,12 @@ export class GameEngine {
       s.player = {
         x: 140,
         y: CANVAS_H / 2,
+        prevX: 140,
         prevY: CANVAS_H / 2,
         bank: 0,
+        thrustBoost: 0,
+        muzzleFlashTimer: 0,
+        muzzleFlashColor: PRIMARY_WEAPONS[sCfg.primary].color,
         hp: shipMaxHp,
         maxHp: shipMaxHp,
         invuln: 1.2,
@@ -234,6 +245,10 @@ export class GameEngine {
       };
     } else {
       s.player.maxHp = shipMaxHp;
+      s.player.prevX = s.player.x;
+      s.player.prevY = s.player.y;
+      s.player.thrustBoost = 0;
+      s.player.muzzleFlashTimer = 0;
       if (!isBossRush) {
         const healAmt = s.diffKey === 'hell' ? 1 : 2;
         s.player.hp = Math.min(shipMaxHp, s.player.hp + healAmt);
@@ -460,16 +475,27 @@ export class GameEngine {
     const s = this.state;
     if (!s.running || s.paused) return;
 
-    s.time += dt;
+    // 魔王破甲 / 狂暴 0.08 秒慢動作頓幀（Hit-stop）與全畫面色差閃光
+    if (s.chromaticFlashTimer > 0) {
+      s.chromaticFlashTimer = Math.max(0, s.chromaticFlashTimer - dt);
+    }
     if (s.shake > 0) s.shake = Math.max(0, s.shake - dt * 28);
+
+    let simDt = dt;
+    if (s.hitStopTimer > 0) {
+      s.hitStopTimer = Math.max(0, s.hitStopTimer - dt);
+      simDt = dt * 0.08;
+    }
+
+    s.time += simDt;
     if (s.bannerTimer > 0) s.bannerTimer -= dt;
-    if (s.warningTimer > 0 && s.boss) s.warningTimer = Math.max(0, s.warningTimer - dt);
-    if (s.floatCd > 0) s.floatCd -= dt;
-    updateGrazeFeverTimers(s, dt);
+    if (s.warningTimer > 0 && s.boss) s.warningTimer = Math.max(0, s.warningTimer - simDt);
+    if (s.floatCd > 0) s.floatCd -= simDt;
+    updateGrazeFeverTimers(s, simDt);
 
     // 遊戲內排程事件
     for (let i = s.scheduledEvents.length - 1; i >= 0; i--) {
-      s.scheduledEvents[i].t -= dt;
+      s.scheduledEvents[i].t -= simDt;
       if (s.scheduledEvents[i].t <= 0) {
         const ev = s.scheduledEvents.splice(i, 1)[0];
         ev.fn();
@@ -477,111 +503,153 @@ export class GameEngine {
     }
 
     const targetSky = s.boss || s.wave === 5 ? 1 : 0;
-    s.skyPhase += (targetSky - s.skyPhase) * Math.min(1, dt * 0.8);
+    s.skyPhase += (targetSky - s.skyPhase) * Math.min(1, simDt * 0.8);
     if (s.skyPhase > 0.7 && Math.random() < 0.007) s.lightningAlpha = 0.28;
-    if (s.lightningAlpha > 0) s.lightningAlpha = Math.max(0, s.lightningAlpha - dt * 1.8);
+    if (s.lightningAlpha > 0) s.lightningAlpha = Math.max(0, s.lightningAlpha - simDt * 1.8);
 
     const p = s.player;
-    if (p.invuln > 0) p.invuln -= dt;
-    p.orbitAngle += dt * 3.6;
+    if (p.invuln > 0) p.invuln -= simDt;
+    if (p.muzzleFlashTimer > 0) p.muzzleFlashTimer = Math.max(0, p.muzzleFlashTimer - simDt);
+    p.orbitAngle += simDt * 3.6;
 
     const kSpd = 380 * (1 + saveSys.getUpg('spd') * 0.04);
     const keys = this.input.keys;
-    if (keys['ArrowLeft'] || keys['KeyA']) p.x -= kSpd * dt;
-    if (keys['ArrowRight'] || keys['KeyD']) p.x += kSpd * dt;
-    if (keys['ArrowUp'] || keys['KeyW']) p.y -= kSpd * dt;
-    if (keys['ArrowDown'] || keys['KeyS']) p.y += kSpd * dt;
+    if (keys['ArrowLeft'] || keys['KeyA']) p.x -= kSpd * simDt;
+    if (keys['ArrowRight'] || keys['KeyD']) p.x += kSpd * simDt;
+    if (keys['ArrowUp'] || keys['KeyW']) p.y -= kSpd * simDt;
+    if (keys['ArrowDown'] || keys['KeyS']) p.y += kSpd * simDt;
 
     // Bluetooth / USB Gamepad left analog stick & D-pad movement
     if (gp.moveX !== 0 || gp.moveY !== 0) {
-      p.x += gp.moveX * kSpd * dt;
-      p.y += gp.moveY * kSpd * dt;
+      p.x += gp.moveX * kSpd * simDt;
+      p.y += gp.moveY * kSpd * simDt;
     }
 
     p.x = Math.max(28, Math.min(CANVAS_W - 40, p.x));
     p.y = Math.max(26, Math.min(CANVAS_H - 26, p.y));
 
-    const vyEst = (p.y - p.prevY) / Math.max(0.001, dt);
-    p.bank += (Math.max(-1, Math.min(1, vyEst / 260)) - p.bank) * Math.min(1, dt * 12);
+    const safeDt = Math.max(0.001, simDt);
+    const vxEst = (p.x - p.prevX) / safeDt;
+    const vyEst = (p.y - p.prevY) / safeDt;
+    p.bank += (Math.max(-1, Math.min(1, vyEst / 260)) - p.bank) * Math.min(1, simDt * 12);
+    const targetThrust = Math.max(0, Math.min(1, vxEst / 260 + (s.feverTimer > 0 ? 0.55 : 0)));
+    p.thrustBoost += (targetThrust - p.thrustBoost) * Math.min(1, simDt * 10);
+    p.prevX = p.x;
     p.prevY = p.y;
+
+    // 動態殘影拖尾（高速機動或 FEVER 狂熱狀態下產生霓虹半透明殘影）
+    for (let i = s.afterimages.length - 1; i >= 0; i--) {
+      s.afterimages[i].life -= simDt;
+      if (s.afterimages[i].life <= 0) s.afterimages.splice(i, 1);
+    }
+    s.afterimageCd -= simDt;
+    const speedMag = Math.hypot(vxEst, vyEst);
+    if (s.afterimageCd <= 0 && (speedMag > 145 || Math.abs(p.bank) > 0.32 || s.feverTimer > 0)) {
+      const ghostLife = s.feverTimer > 0 ? 0.2 : 0.16;
+      s.afterimages.push({
+        x: p.x,
+        y: p.y,
+        bank: p.bank,
+        life: ghostLife,
+        maxLife: ghostLife,
+        color: s.feverTimer > 0 ? '#fde047' : SHIP_GLOW_COLORS[s.selectedShip] || '#38bdf8',
+      });
+      if (s.afterimages.length > 8) s.afterimages.shift();
+      s.afterimageCd = s.feverTimer > 0 ? 0.026 : 0.036;
+    }
 
     const feverMul =
       (s.feverTimer > 0 ? 1.32 : 1.0) * (s.selectedShip === 'emerald' ? 1.18 : 1.0);
-    p.shootCd -= dt * feverMul;
+    p.shootCd -= simDt * feverMul;
     if (p.shootCd <= 0) p.shootCd = firePrimaryWeapon(s, this.pools, this.handleUltChanged);
-    p.subCd -= dt;
+    p.subCd -= simDt;
     if (p.subCd <= 0) p.subCd = fireSecondaryWeapon(s, this.pools);
 
     for (let i = s.lightningArcs.length - 1; i >= 0; i--) {
-      s.lightningArcs[i].life -= dt;
+      s.lightningArcs[i].life -= simDt;
       if (s.lightningArcs[i].life <= 0) s.lightningArcs.splice(i, 1);
     }
+    for (let i = s.bossArcs.length - 1; i >= 0; i--) {
+      s.bossArcs[i].life -= simDt;
+      if (s.bossArcs[i].life <= 0) s.bossArcs.splice(i, 1);
+    }
 
-    // Parallax background props
+    // 3-Layer Parallax background & high-speed foreground atmosphere props
+    const fgSpeedMul = s.feverTimer > 0 ? 1.38 : 1.0;
     for (const star of this.bg.stars) {
-      star.x -= star.speed * dt;
+      star.x -= star.speed * simDt;
       if (star.x < 0) {
         star.x = CANVAS_W;
         star.y = Math.random() * CANVAS_H;
       }
     }
     for (const st of this.bg.structures) {
-      st.x -= st.speed * dt;
+      st.x -= st.speed * simDt;
       if (st.x + st.w < -20) st.x = CANVAS_W + 40;
     }
     for (const cl of this.bg.clouds) {
-      cl.x -= cl.speed * dt;
+      cl.x -= cl.speed * simDt;
       if (cl.x + cl.w < -40) cl.x = CANVAS_W + 40;
     }
     for (const em of this.bg.embers) {
-      em.x += em.vx * dt;
-      em.y += em.vy * dt;
+      em.x += em.vx * simDt;
+      em.y += em.vy * simDt;
       if (em.y < -10 || em.x < -10) {
         em.x = Math.random() * (CANVAS_W + 120);
         em.y = CANVAS_H + 10;
       }
     }
     for (const wl of this.bg.windLines) {
-      wl.x -= wl.speed * dt;
+      wl.x -= wl.speed * fgSpeedMul * simDt;
       if (wl.x + wl.len < 0) {
         wl.x = CANVAS_W + Math.random() * 120;
         wl.y = Math.random() * CANVAS_H;
       }
     }
+    for (const fp of this.bg.fgParticles) {
+      fp.x -= fp.speed * fgSpeedMul * simDt;
+      fp.y += fp.vy * simDt;
+      if (fp.x < -fp.len - 40) {
+        fp.x = CANVAS_W + 20 + Math.random() * 140;
+        fp.y = Math.random() * CANVAS_H;
+      }
+      if (fp.y < -30) fp.y = CANVAS_H + 20;
+      else if (fp.y > CANVAS_H + 30) fp.y = -20;
+    }
 
-    updateCurrentStage(s, this.pools, dt);
-    updateStageHazards(s, this.pools, dt);
-    updateHazards(s, this.pools, dt, this.handlePlayerDamage);
-    updateActiveUlt(s, this.pools, dt, this.handleUltChanged);
-    updatePlayerBullets(s, this.pools, dt, this.handleUltChanged);
-    updateEnemies(s, this.pools, dt, this.handlePlayerDamage, this.handleUltChanged);
-    updateBoss(s, this.pools, dt, this.handlePlayerDamage, () => this.onStageClear());
-    updateEnemyBullets(s, this.pools, dt, this.handlePlayerDamage, this.handleUltChanged);
-    updateItems(s, this.pools, dt, this.handleSyncArmory, this.handleUltChanged);
+    updateCurrentStage(s, this.pools, simDt);
+    updateStageHazards(s, this.pools, simDt);
+    updateHazards(s, this.pools, simDt, this.handlePlayerDamage);
+    updateActiveUlt(s, this.pools, simDt, this.handleUltChanged);
+    updatePlayerBullets(s, this.pools, simDt, this.handleUltChanged);
+    updateEnemies(s, this.pools, simDt, this.handlePlayerDamage, this.handleUltChanged);
+    updateBoss(s, this.pools, simDt, this.handlePlayerDamage, () => this.onStageClear());
+    updateEnemyBullets(s, this.pools, simDt, this.handlePlayerDamage, this.handleUltChanged);
+    updateItems(s, this.pools, simDt, this.handleSyncArmory, this.handleUltChanged);
 
     // Pooled VFX updates
     this.pools.particles.forEachActive((pt) => {
-      pt.life -= dt;
+      pt.life -= simDt;
       if (pt.life <= 0) {
         pt.active = false;
         return;
       }
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
+      pt.x += pt.vx * simDt;
+      pt.y += pt.vy * simDt;
       if (pt.kind === 'smoke') {
-        pt.r += dt * 11;
-        const smokeDrag = Math.max(0, 1 - dt * 0.8);
+        pt.r += simDt * 11;
+        const smokeDrag = Math.max(0, 1 - simDt * 0.8);
         pt.vx *= smokeDrag;
         pt.vy *= smokeDrag;
       } else {
         // Subtle aerodynamic drag for punchy arcade explosions
-        const drag = Math.max(0, 1 - dt * 2.2);
+        const drag = Math.max(0, 1 - simDt * 2.2);
         pt.vx *= drag;
         pt.vy *= drag;
       }
     });
     this.pools.shockwaves.forEachActive((sw) => {
-      sw.life -= dt;
+      sw.life -= simDt;
       if (sw.life <= 0) {
         sw.active = false;
         return;
@@ -589,12 +657,12 @@ export class GameEngine {
       sw.r = Math.max(1, sw.maxR * (1 - sw.life / sw.maxLife));
     });
     this.pools.floatTexts.forEachActive((ft) => {
-      ft.life -= dt;
+      ft.life -= simDt;
       if (ft.life <= 0) {
         ft.active = false;
         return;
       }
-      ft.y += ft.vy * dt;
+      ft.y += ft.vy * simDt;
     });
   }
 }
