@@ -1,9 +1,10 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { PRIMARY_ORDER, SECONDARY_ORDER } from '../config/weapons';
-import { type GameState } from '../game/gameState';
+import { currentStage, type GameState } from '../game/gameState';
 import { audioSys } from '../systems/audioSystem';
 import { addScore, addUltCharge, getAtkMul, registerComboKill } from '../systems/grazeFeverSystem';
 import {
+  spawnEnemyBullet,
   spawnExplosion,
   type EnemyEntity,
   type EnemyType,
@@ -32,6 +33,10 @@ export function spawnEnemy(
     e.burnTimer = 0;
     e.burnStacks = 0;
     e.shockTimer = 0;
+    e.phaseCd = 1.1 + Math.random() * 1.0;
+    e.ghostX = e.x;
+    e.ghostY = e.y;
+    e.ghostAlpha = 0;
 
     if (type === 'scout') {
       e.sizeClass = 'small';
@@ -148,16 +153,36 @@ export function applyDamageToEnemy(
   if (e.hp <= 0 && e.active) {
     e.active = false;
     const isMed = e.sizeClass === 'medium';
+    const theme = currentStage(state).theme;
     audioSys.explosion(isMed);
     spawnExplosion(
       pools,
       e.x,
       e.y,
       e.type === 'bomber' ? 26 : isMed ? 16 : 9,
-      '#f97316',
+      theme === 'glacier' ? '#7dd3fc' : '#f97316',
       isMed ? 210 : 160
     );
     if (e.type === 'bomber' || e.type === 'carrier_mid') state.shake = 7;
+
+    // S9 極地冰原專屬機制：敵機擊毀時炸裂成放射狀冰刺碎片！
+    if (theme === 'glacier' && e.type !== 'supply' && e.x > 160 && e.x < CANVAS_W - 20) {
+      const shards = isMed ? 6 : 4;
+      const spd = 205 * state.diff.bulletSpeedMul;
+      for (let i = 0; i < shards; i++) {
+        const a = ((Math.PI * 2) / shards) * i + 0.35;
+        spawnEnemyBullet(pools, {
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          r: 5.5,
+          color: '#7dd3fc',
+          shape: 'diamond',
+          rot: a,
+        });
+      }
+    }
 
     registerComboKill(state);
     addScore(state, e.type === 'bomber' ? 850 : isMed ? 450 : 150);
@@ -224,9 +249,14 @@ export function updateEnemies(
   onUltChanged: () => void
 ): void {
   const p = state.player;
+  const st = currentStage(state);
+  const theme = st.theme;
+
   pools.enemies.forEachActive((e) => {
     e.t += dt;
     if (e.hitFlash > 0) e.hitFlash -= dt;
+    if (e.ghostAlpha > 0) e.ghostAlpha = Math.max(0, e.ghostAlpha - dt * 2.4);
+
     if (e.burnTimer > 0) {
       e.burnTimer -= dt;
       const stacks = Math.max(1, e.burnStacks || 1);
@@ -250,6 +280,19 @@ export function updateEnemies(
     if (e.shockTimer > 0) {
       e.shockTimer -= dt;
       shockMul = 0.75;
+    }
+
+    // S3 霓虹都會 / S10 超維裂隙：週期性瞬移折躍，留下發光殘影！
+    if ((theme === 'cyber' || theme === 'rift') && e.type !== 'supply' && e.x > 210 && e.x < CANVAS_W - 60) {
+      e.phaseCd -= dt * shockMul;
+      if (e.phaseCd <= 0) {
+        e.ghostX = e.x;
+        e.ghostY = e.y;
+        e.ghostAlpha = 1.0;
+        const jumpDir = e.y > CANVAS_H / 2 ? -1 : 1;
+        e.y = Math.max(48, Math.min(CANVAS_H - 48, e.y + jumpDir * (72 + Math.random() * 68)));
+        e.phaseCd = theme === 'cyber' ? 2.1 : 1.85;
+      }
     }
 
     if (e.type === 'scout') {
@@ -300,21 +343,15 @@ export function updateEnemies(
         if (e.aimTimer <= 0) {
           const ang = Math.atan2(e.aimY - e.y, p.x - e.x);
           const spd = 340 * state.diff.bulletSpeedMul;
-          pools.eBullets.spawn((b) => {
-            b.x = e.x - 22;
-            b.y = e.y;
-            b.vx = Math.cos(ang) * spd;
-            b.vy = Math.sin(ang) * spd;
-            b.r = 7;
-            b.color = '#ff1744';
-            b.shape = 'diamond';
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
-            b.rot = ang;
+          spawnEnemyBullet(pools, {
+            x: e.x - 22,
+            y: e.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            r: 7,
+            color: '#ff1744',
+            shape: 'diamond',
+            rot: ang,
           });
           e.shootCd = 2.4;
         }
@@ -326,62 +363,103 @@ export function updateEnemies(
     } else if (e.shootCd <= 0 && e.x < CANVAS_W - 30 && e.x > 20) {
       const ang = Math.atan2(p.y - e.y, p.x - e.x);
       const spd = 240 * state.diff.bulletSpeedMul;
-      if (e.type === 'spinner') {
+
+      // 關卡專屬小兵彈幕節奏（S14 量子雷射網、S16 引力黑洞彈、S17 紅蓮斬波、S19 黑白反轉彈）
+      if (theme === 'matrix' && (e.type === 'spinner' || e.type === 'gunship')) {
+        // S14 量子雷射網：精準正交十字菱形彈幕
+        const dirs = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+        dirs.forEach((a) =>
+          spawnEnemyBullet(pools, {
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(a) * spd * 0.96,
+            vy: Math.sin(a) * spd * 0.96,
+            r: 6.2,
+            color: '#34d399',
+            shape: 'diamond',
+            rot: a,
+          })
+        );
+        e.shootCd = 1.85;
+      } else if (theme === 'blackhole' && (e.type === 'gunship' || e.type === 'bomber' || e.type === 'spinner')) {
+        // S16 引力黑洞彈：會輕微牽引玩家走位的奇點球
+        spawnEnemyBullet(pools, {
+          x: e.x - 16,
+          y: e.y,
+          vx: Math.cos(ang) * spd * 0.72,
+          vy: Math.sin(ang) * spd * 0.72,
+          r: 8.5,
+          color: '#c084fc',
+          shape: 'gravity',
+          gravityPull: 72,
+        });
+        e.shootCd = 2.15;
+      } else if (theme === 'crimson_nebula' && (e.type === 'interceptor' || e.type === 'gunship')) {
+        // S17 緋紅劍氣斬擊
+        spawnEnemyBullet(pools, {
+          x: e.x - 18,
+          y: e.y,
+          vx: Math.cos(ang) * spd * 1.15,
+          vy: Math.sin(ang) * spd * 1.15,
+          r: 8.5,
+          color: '#fb7185',
+          shape: 'slash',
+          rot: ang,
+        });
+        e.shootCd = 1.85;
+      } else if (theme === 'void_edge' && (e.type === 'gunship' || e.type === 'spinner')) {
+        // S19 黑白反轉彈
+        [-0.24, 0.24].forEach((da, idx) =>
+          spawnEnemyBullet(pools, {
+            x: e.x - 16,
+            y: e.y,
+            vx: Math.cos(ang + da) * spd * 0.9,
+            vy: Math.sin(ang + da) * spd * 0.9,
+            r: 6.5,
+            color: idx === 0 ? '#f8fafc' : '#334155',
+            shape: 'orb',
+            reverseTimer: 0.75,
+          })
+        );
+        e.shootCd = 1.95;
+      } else if (e.type === 'spinner') {
         [-0.75, 0.75].forEach((da) =>
-          pools.eBullets.spawn((b) => {
-            b.x = e.x;
-            b.y = e.y;
-            b.vx = Math.cos(Math.PI + da) * spd * 0.9;
-            b.vy = Math.sin(Math.PI + da) * spd * 0.9;
-            b.r = 6;
-            b.color = '#ff9100';
-            b.shape = 'star';
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
-            b.rot = 0;
+          spawnEnemyBullet(pools, {
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(Math.PI + da) * spd * 0.9,
+            vy: Math.sin(Math.PI + da) * spd * 0.9,
+            r: 6,
+            color: st.palette.accent,
+            shape: 'star',
           })
         );
         e.shootCd = 1.65;
       } else if (e.type === 'gunship') {
         [-0.22, 0, 0.22].forEach((da) =>
-          pools.eBullets.spawn((b) => {
-            b.x = e.x - 20;
-            b.y = e.y;
-            b.vx = Math.cos(ang + da) * spd;
-            b.vy = Math.sin(ang + da) * spd;
-            b.r = 6.5;
-            b.color = '#ff2e63';
-            b.shape = 'orb';
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
+          spawnEnemyBullet(pools, {
+            x: e.x - 20,
+            y: e.y,
+            vx: Math.cos(ang + da) * spd,
+            vy: Math.sin(ang + da) * spd,
+            r: 6.5,
+            color: theme === 'toxic' ? '#a3e635' : '#ff2e63',
+            shape: theme === 'space' ? 'diamond' : 'orb',
+            homing: theme === 'space' ? 0.65 : 0,
           })
         );
         e.shootCd = 2.0;
       } else if (e.type === 'interceptor') {
         [-0.08, 0.08].forEach((da) =>
-          pools.eBullets.spawn((b) => {
-            b.x = e.x - 18;
-            b.y = e.y;
-            b.vx = Math.cos(ang + da) * spd * 1.08;
-            b.vy = Math.sin(ang + da) * spd * 1.08;
-            b.r = 6;
-            b.color = '#ff6d00';
-            b.shape = 'diamond';
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
-            b.rot = ang + da;
+          spawnEnemyBullet(pools, {
+            x: e.x - 18,
+            y: e.y,
+            vx: Math.cos(ang + da) * spd * 1.08,
+            vy: Math.sin(ang + da) * spd * 1.08,
+            r: 6,
+            color: theme === 'cyber' ? '#e879f9' : '#ff6d00',
+            shape: 'diamond',
+            rot: ang + da,
           })
         );
         e.shootCd = 1.6;
@@ -389,21 +467,14 @@ export function updateEnemies(
         spawnEnemy(state, pools, 'drone', Math.max(45, e.y - 35));
         spawnEnemy(state, pools, 'drone', Math.min(CANVAS_H - 45, e.y + 35));
         [-0.35, 0, 0.35].forEach((da) =>
-          pools.eBullets.spawn((b) => {
-            b.x = e.x - 28;
-            b.y = e.y;
-            b.vx = Math.cos(ang + da) * spd * 0.95;
-            b.vy = Math.sin(ang + da) * spd * 0.95;
-            b.r = 7;
-            b.color = '#d946ef';
-            b.shape = 'star';
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
-            b.rot = 0;
+          spawnEnemyBullet(pools, {
+            x: e.x - 28,
+            y: e.y,
+            vx: Math.cos(ang + da) * spd * 0.95,
+            vy: Math.sin(ang + da) * spd * 0.95,
+            r: 7,
+            color: '#d946ef',
+            shape: 'star',
           })
         );
         e.shootCd = 3.2;
@@ -411,38 +482,29 @@ export function updateEnemies(
         const cnt = 8 + state.diff.extraBullets;
         for (let i = 0; i < cnt; i++) {
           const a = ((Math.PI * 2) / cnt) * i + e.t;
-          pools.eBullets.spawn((b) => {
-            b.x = e.x;
-            b.y = e.y;
-            b.vx = Math.cos(a) * spd * 0.85;
-            b.vy = Math.sin(a) * spd * 0.85;
-            b.r = 7;
-            b.color = '#e040fb';
-            b.shape = 'orb';
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
+          spawnEnemyBullet(pools, {
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(a) * spd * 0.85,
+            vy: Math.sin(a) * spd * 0.85,
+            r: 7,
+            color: theme === 'genesis' ? '#fde047' : '#e040fb',
+            shape: theme === 'genesis' ? 'diamond' : 'orb',
+            rot: a,
           });
         }
         e.shootCd = 2.3;
       } else if (e.type === 'scout' || e.type === 'drone') {
-        pools.eBullets.spawn((b) => {
-          b.x = e.x - 14;
-          b.y = e.y;
-          b.vx = Math.cos(ang) * spd;
-          b.vy = Math.sin(ang) * spd;
-          b.r = 6;
-          b.color = '#ff2e63';
-          b.shape = 'orb';
-          b.grazed = false;
-          b.waveAmp = 0;
-          b.waveFreq = 0;
-          b.baseVy = 0;
-          b.age = 0;
-          b.splitTimer = 0;
+        spawnEnemyBullet(pools, {
+          x: e.x - 14,
+          y: e.y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          r: 6,
+          color: theme === 'ocean' ? '#2dd4bf' : theme === 'glacier' ? '#7dd3fc' : '#ff2e63',
+          shape: theme === 'glacier' ? 'diamond' : 'orb',
+          waveAmp: theme === 'ocean' ? 75 : 0,
+          waveFreq: 5.5,
         });
         e.shootCd = 2.1;
       }

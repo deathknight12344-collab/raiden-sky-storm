@@ -68,6 +68,21 @@ export interface BossTurret {
   smokeCd: number;
 }
 
+export interface BossMirage {
+  x: number;
+  y: number;
+  alpha: number;
+  color: string;
+}
+
+export interface BossPortal {
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
 export interface BossState {
   stageId: number;
   name: string;
@@ -96,6 +111,8 @@ export interface BossState {
   droneCd: number;
   spiralCd: number;
   spiralAngle: number;
+  specialCd: number;
+  specialPhase: number;
   laserState: 'idle' | 'charge' | 'fire';
   laserTimer: number;
   laserCd: number;
@@ -105,6 +122,8 @@ export interface BossState {
   dieTimer: number;
   berserkSmokeCd: number;
   berserkArcCd: number;
+  mirages: BossMirage[];
+  portals: BossPortal[];
   turrets: [BossTurret, BossTurret];
 }
 

@@ -72,6 +72,36 @@ export function drawHazards(
       } else {
         drawNeonBeam(ctx, 0, h.y, CANVAS_W, h.h, '#818cf8', '#a5b4fc', '#ffffff');
       }
+    } else if (h.type === 'v_pillar') {
+      if (h.phase === 'warn') {
+        ctx.fillStyle =
+          Math.floor(state.time * 18) % 2 === 0
+            ? 'rgba(251,191,36,0.28)'
+            : 'rgba(239,68,68,0.14)';
+        ctx.fillRect(h.x - h.w / 2, 0, h.w, CANVAS_H);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.moveTo(h.x, 0);
+        ctx.lineTo(h.x, CANVAS_H);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const vGrad = ctx.createLinearGradient(h.x - h.w, 0, h.x + h.w, 0);
+        vGrad.addColorStop(0, 'rgba(251,191,36,0)');
+        vGrad.addColorStop(0.28, 'rgba(251,191,36,0.55)');
+        vGrad.addColorStop(0.5, 'rgba(254,240,138,0.95)');
+        vGrad.addColorStop(0.72, 'rgba(251,191,36,0.55)');
+        vGrad.addColorStop(1, 'rgba(251,191,36,0)');
+        ctx.fillStyle = vGrad;
+        ctx.fillRect(h.x - h.w, 0, h.w * 2, CANVAS_H);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(h.x - h.w * 0.24, 0, h.w * 0.48, CANVAS_H);
+        ctx.restore();
+      }
     } else if (h.type === 'spore') {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -484,17 +514,55 @@ export function drawEnemyBullets(ctx: CanvasRenderingContext2D, pools: GamePools
       ctx.beginPath();
       ctx.arc(0, 0, b.r * 0.42, 0, Math.PI * 2);
       ctx.fill();
+    } else if (b.shape === 'slash') {
+      ctx.rotate(b.rot);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-b.r * 0.5, 0, b.r * 1.45, -1.05, 1.05);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(-b.r * 0.4, 0, b.r * 1.42, -0.92, 0.92);
+      ctx.stroke();
+      ctx.restore();
+    } else if (b.shape === 'gravity') {
+      ctx.rotate(b.rot);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, b.r * 1.75, b.r * 0.65, 0.35, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, b.r * 1.6, b.r * 0.55, -0.65, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#020617';
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r * 0.95, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     } else {
       ctx.fillStyle = b.color;
-      ctx.strokeStyle = '#18040c';
+      ctx.strokeStyle = b.color === '#0f172a' || b.color === '#334155' ? '#f8fafc' : '#18040c';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, b.r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = b.color === '#f8fafc' ? '#0f172a' : '#ffffff';
       ctx.beginPath();
-      ctx.arc(0, 0, b.r * 0.5, 0, Math.PI * 2);
+      ctx.arc(0, 0, b.r * 0.48, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

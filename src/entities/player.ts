@@ -829,28 +829,77 @@ export function updateEnemyBullets(
       b.splitTimer -= dt;
       if (b.splitTimer <= 0) {
         b.active = false;
-        spawnExplosion(pools, b.x, b.y, 5, '#7dd3fc', 110);
+        const sColor = b.splitColor || '#7dd3fc';
+        const sCnt = b.splitCount > 0 ? b.splitCount : 4;
+        spawnExplosion(pools, b.x, b.y, 5, sColor, 110);
         const sSpd = 240 * state.diff.bulletSpeedMul;
-        [-0.6, -0.2, 0.2, 0.6].forEach((da) => {
-          const a = Math.PI + da;
+        for (let i = 0; i < sCnt; i++) {
+          const a =
+            sCnt <= 4
+              ? Math.PI - 0.6 + (1.2 / Math.max(1, sCnt - 1)) * i
+              : ((Math.PI * 2) / sCnt) * i + b.rot;
           pools.eBullets.spawn((nb) => {
             nb.x = b.x;
             nb.y = b.y;
             nb.vx = Math.cos(a) * sSpd;
             nb.vy = Math.sin(a) * sSpd;
             nb.r = 5.5;
-            nb.color = '#38bdf8';
-            nb.shape = 'orb';
+            nb.color = sColor;
+            nb.shape = 'diamond';
+            nb.rot = a;
             nb.grazed = false;
             nb.waveAmp = 0;
             nb.waveFreq = 0;
             nb.baseVy = 0;
             nb.age = 0;
             nb.splitTimer = 0;
+            nb.splitColor = '';
+            nb.splitCount = 0;
+            nb.homing = 0;
+            nb.gravityPull = 0;
+            nb.reverseTimer = 0;
           });
-        });
+        }
         return;
       }
+    }
+
+    // S19 黑白反轉彈幕：中途反轉垂直方向並加速／切換色系
+    if (b.reverseTimer > 0) {
+      b.reverseTimer -= dt;
+      if (b.reverseTimer <= 0) {
+        b.vy = -b.vy * 1.15;
+        b.vx *= 1.18;
+        b.color = b.color === '#f8fafc' ? '#334155' : '#f8fafc';
+        b.rot = Math.atan2(b.vy, b.vx);
+      }
+    }
+
+    // S7 追蹤光束：柔和轉向追蹤玩家
+    if (b.homing > 0 && b.age < 1.35) {
+      const targetAng = Math.atan2(p.y - b.y, p.x - b.x);
+      const curSpeed = Math.hypot(b.vx, b.vy) || 240;
+      const curAng = Math.atan2(b.vy, b.vx);
+      let diff = targetAng - curAng;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const nextAng = curAng + Math.max(-b.homing * dt, Math.min(b.homing * dt, diff));
+      b.vx = Math.cos(nextAng) * curSpeed;
+      b.vy = Math.sin(nextAng) * curSpeed;
+      b.rot = nextAng;
+    }
+
+    // S16 引力黑洞彈：靠近玩家時產生微弱重力牽引
+    if (b.gravityPull > 0) {
+      const dx = b.x - p.x;
+      const dy = b.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 14 && d < 175) {
+        const pull = b.gravityPull * (1 - d / 175) * dt;
+        p.x = Math.max(28, Math.min(CANVAS_W - 40, p.x + (dx / d) * pull));
+        p.y = Math.max(26, Math.min(CANVAS_H - 26, p.y + (dy / d) * pull));
+      }
+      b.rot += dt * 5;
     }
 
     b.x += b.vx * dt;
@@ -858,7 +907,7 @@ export function updateEnemyBullets(
     else b.y += b.vy * dt;
 
     if (b.shape === 'star') b.rot += dt * 7;
-    if (b.x < -25 || b.x > CANVAS_W + 25 || b.y < -25 || b.y > CANVAS_H + 25) {
+    if (b.x < -36 || b.x > CANVAS_W + 36 || b.y < -36 || b.y > CANVAS_H + 36) {
       b.active = false;
       return;
     }

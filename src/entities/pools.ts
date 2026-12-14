@@ -11,7 +11,7 @@ export type PlayerBulletType =
   | 'diag'
   | 'rear';
 
-export type EnemyBulletShape = 'orb' | 'diamond' | 'star';
+export type EnemyBulletShape = 'orb' | 'diamond' | 'star' | 'slash' | 'gravity';
 
 export type EnemyType =
   | 'scout'
@@ -27,7 +27,15 @@ export type EnemyType =
 
 export type EnemySizeClass = 'small' | 'medium' | 'special';
 export type ItemType = 'W' | 'S' | 'B' | 'H' | 'C' | 'G';
-export type HazardType = 'mine' | 'lava' | 'debris' | 'cross_laser' | 'spore' | 'ice' | 'gear';
+export type HazardType =
+  | 'mine'
+  | 'lava'
+  | 'debris'
+  | 'cross_laser'
+  | 'v_pillar'
+  | 'spore'
+  | 'ice'
+  | 'gear';
 export type HazardPhase = 'warn' | 'active' | 'erupt' | 'fire';
 export type ParticleKind = 'glow' | 'spark' | 'smoke';
 export type BulletHitTargetId = number | 'BOSS' | 'TURRET_0' | 'TURRET_1';
@@ -64,6 +72,11 @@ export interface EnemyBullet extends Poolable {
   baseVy: number;
   age: number;
   splitTimer: number;
+  splitColor: string;
+  splitCount: number;
+  homing: number;
+  gravityPull: number;
+  reverseTimer: number;
 }
 
 export interface EnemyEntity extends Poolable {
@@ -87,6 +100,10 @@ export interface EnemyEntity extends Poolable {
   burnTimer: number;
   burnStacks: number;
   shockTimer: number;
+  phaseCd: number;
+  ghostX: number;
+  ghostY: number;
+  ghostAlpha: number;
 }
 
 export interface ItemEntity extends Poolable {
@@ -207,8 +224,13 @@ export function createGamePools(): GamePools {
       baseVy: 0,
       age: 0,
       splitTimer: 0,
+      splitColor: '',
+      splitCount: 0,
+      homing: 0,
+      gravityPull: 0,
+      reverseTimer: 0,
     }),
-    460
+    520
   );
 
   const enemies = new ObjectPool<EnemyEntity>(
@@ -234,6 +256,10 @@ export function createGamePools(): GamePools {
       burnTimer: 0,
       burnStacks: 0,
       shockTimer: 0,
+      phaseCd: 0,
+      ghostX: 0,
+      ghostY: 0,
+      ghostAlpha: 0,
     }),
     96
   );
@@ -499,5 +525,52 @@ export function spawnBossBerserkSmoke(pools: GamePools, x: number, y: number): v
     });
   }
 }
+
+export interface EnemyBulletParams {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r?: number;
+  color?: string;
+  shape?: EnemyBulletShape;
+  rot?: number;
+  waveAmp?: number;
+  waveFreq?: number;
+  baseVy?: number;
+  age?: number;
+  splitTimer?: number;
+  splitColor?: string;
+  splitCount?: number;
+  homing?: number;
+  gravityPull?: number;
+  reverseTimer?: number;
+}
+
+/** Spawns a pooled enemy bullet with all specialty behavior fields cleanly reset */
+export function spawnEnemyBullet(pools: GamePools, opts: EnemyBulletParams): void {
+  pools.eBullets.spawn((b) => {
+    b.x = opts.x;
+    b.y = opts.y;
+    b.vx = opts.vx;
+    b.vy = opts.vy;
+    b.r = opts.r ?? 6.5;
+    b.color = opts.color ?? '#ff2e63';
+    b.shape = opts.shape ?? 'orb';
+    b.rot = opts.rot ?? Math.atan2(opts.vy, opts.vx);
+    b.grazed = false;
+    b.waveAmp = opts.waveAmp ?? 0;
+    b.waveFreq = opts.waveFreq ?? 0;
+    b.baseVy = opts.baseVy ?? opts.vy;
+    b.age = opts.age ?? 0;
+    b.splitTimer = opts.splitTimer ?? 0;
+    b.splitColor = opts.splitColor ?? '';
+    b.splitCount = opts.splitCount ?? 0;
+    b.homing = opts.homing ?? 0;
+    b.gravityPull = opts.gravityPull ?? 0;
+    b.reverseTimer = opts.reverseTimer ?? 0;
+  });
+}
+
 
 

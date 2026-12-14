@@ -1,7 +1,7 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { spawnBoss } from '../entities/boss';
 import { spawnEnemy } from '../entities/enemy';
-import { spawnExplosion, type GamePools } from '../entities/pools';
+import { spawnEnemyBullet, spawnExplosion, type GamePools } from '../entities/pools';
 import { currentStage, scheduleEvent, type GameState } from '../game/gameState';
 import { audioSys } from './audioSystem';
 
@@ -242,6 +242,19 @@ export function updateHazards(
         }
         if (h.timer <= 0) h.active = false;
       }
+    } else if (h.type === 'v_pillar') {
+      h.timer -= dt;
+      if (h.phase === 'warn' && h.timer <= 0) {
+        h.phase = 'fire';
+        h.timer = 0.92;
+        state.shake = 5;
+        audioSys.bossLaser();
+      } else if (h.phase === 'fire') {
+        if (p.invuln <= 0 && Math.abs(p.x - h.x) < h.w * 0.48) {
+          onPlayerDamage();
+        }
+        if (h.timer <= 0) h.active = false;
+      }
     } else if (h.type === 'spore') {
       h.x += h.vx * dt;
       h.y += Math.sin(h.t * 3.5) * 45 * dt;
@@ -253,20 +266,14 @@ export function updateHazards(
         const spd = 195 * state.diff.bulletSpeedMul;
         for (let i = 0; i < 8; i++) {
           const a = ((Math.PI * 2) / 8) * i;
-          pools.eBullets.spawn((b) => {
-            b.x = h.x;
-            b.y = h.y;
-            b.vx = Math.cos(a) * spd;
-            b.vy = Math.sin(a) * spd;
-            b.r = 5.5;
-            b.color = '#4ade80';
-            b.shape = 'orb';
-            b.grazed = false;
-            b.waveAmp = 0;
-            b.waveFreq = 0;
-            b.baseVy = 0;
-            b.age = 0;
-            b.splitTimer = 0;
+          spawnEnemyBullet(pools, {
+            x: h.x,
+            y: h.y,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd,
+            r: 5.5,
+            color: '#4ade80',
+            shape: 'orb',
           });
         }
         return;

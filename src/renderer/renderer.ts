@@ -123,7 +123,8 @@ export class GameRenderer {
           1.05,
           true,
           p.thrustBoost,
-          state.feverTimer > 0
+          state.feverTimer > 0,
+          p.weaponLv
         );
         // Primary weapon muzzle flash right on nose cone
         if (p.muzzleFlashTimer > 0) {
