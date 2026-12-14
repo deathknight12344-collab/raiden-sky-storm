@@ -52,6 +52,7 @@ export function registerComboKill(state: GameState): void {
   if (state.combo > 0 && state.combo % 25 === 0) {
     state.feverTimer = 6.0;
     audioSys.powerup();
+    audioSys.syncBgmIntensity(true, Boolean(state.boss && !state.boss.dying && state.boss.berserk));
     showBanner(state, '🔥 FEVER OVERDRIVE！6秒火力加速＋分數 1.5x！');
   }
 }

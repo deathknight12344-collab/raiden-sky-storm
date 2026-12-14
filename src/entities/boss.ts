@@ -95,7 +95,8 @@ export function spawnBoss(state: GameState): void {
       },
     ],
   };
-  audioSys.startBgm('boss', state.stageIdx, () => state.running && !state.paused);
+  audioSys.startBgm('boss', state.stageIdx, () => state.running && !state.paused, st.theme);
+  audioSys.syncBgmIntensity(state.feverTimer > 0, false);
 }
 
 export function applyDamageToBoss(
@@ -1249,6 +1250,7 @@ export function updateBoss(
       spawnExplosion(pools, bs.x, bs.y, 36, '#ef4444', 320);
       spawnExplosion(pools, bs.x, bs.y, 16, '#fbbf24', 220);
       audioSys.nuke();
+      audioSys.syncBgmIntensity(state.feverTimer > 0, true);
       showBanner(state, `🔥 終極警告！${bs.name} 進入【狂暴模式】最後一條血條！`);
     }
   }
