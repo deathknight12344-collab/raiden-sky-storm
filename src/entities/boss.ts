@@ -1,5 +1,11 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
-import { currentStage, showBanner, type BossState, type GameState } from '../game/gameState';
+import {
+  currentStage,
+  showBanner,
+  triggerRadialImpactFlash,
+  type BossState,
+  type GameState,
+} from '../game/gameState';
 import { spriteLoader } from '../renderer/spriteLoader';
 import { audioSys } from '../systems/audioSystem';
 import { addScore, addUltCharge, getAtkMul } from '../systems/grazeFeverSystem';
@@ -10,6 +16,7 @@ import {
 } from '../systems/tacticalChipSystem';
 import { spawnEnemy } from './enemy';
 import {
+  spawnBigExplosion,
   spawnBossBerserkSmoke,
   spawnEnemyBullet,
   spawnExplosion,
@@ -108,7 +115,8 @@ export function applyDamageToBoss(
   state: GameState,
   dmg: number,
   isUlt = false,
-  pierceDef = 0
+  pierceDef = 0,
+  isCrit = false
 ): void {
   if (!state.boss || state.boss.dying) return;
   // 魔王防禦減傷系統（電漿雷射與穿甲核心晶片可無視裝甲防禦！）
@@ -125,7 +133,8 @@ export function applyDamageToBoss(
   }
   state.boss.hp -= realDmg;
   state.boss.hitFlash = 0.06;
-  audioSys.hit();
+  if (isCrit) audioSys.critHit();
+  else audioSys.armorHit();
 }
 
 export function applyDamageToBossTurret(
@@ -135,7 +144,8 @@ export function applyDamageToBossTurret(
   dmg: number,
   isUlt = false,
   pierceDef = 0,
-  onUltChanged?: () => void
+  onUltChanged?: () => void,
+  isCrit = false
 ): boolean {
   const bs = state.boss;
   if (!bs || bs.dying) return false;
@@ -161,12 +171,10 @@ export function applyDamageToBossTurret(
 
     const tx = bs.x + turret.ox;
     const ty = bs.y + turret.oy;
-    spawnExplosion(pools, tx, ty, 24, '#f97316', 240);
-    spawnExplosion(pools, tx, ty, 12, '#fde047', 160);
-    spawnShockwave(pools, tx, ty, 130, '#fbbf24');
+    triggerRadialImpactFlash(state, tx, ty, '#fbbf24', 0.28, 17, 0.06, 0.022);
+    spawnBigExplosion(pools, tx, ty, '#f97316', 1.05);
     spawnSmokeSpark(pools, tx, ty);
-    state.shake = Math.max(state.shake, 11);
-    audioSys.explosion(true);
+    audioSys.subBassBoom(0.88);
 
     // 部位破壞額外分數 + 大絕充能 + 噴出大量金幣
     const bonusPts = 1500 + state.stageIdx * 200;
@@ -193,7 +201,8 @@ export function applyDamageToBossTurret(
     return true;
   }
 
-  audioSys.hit();
+  if (isCrit) audioSys.critHit();
+  else audioSys.armorHit();
   return false;
 }
 
@@ -1224,39 +1233,29 @@ export function updateBoss(
     bs.maxHp = Math.round(bs.maxHp * 1.08);
     bs.hp = bs.maxHp;
     bs.hitFlash = 0.35;
-    state.shake = 18;
-    // 破甲 / 狂暴慢動作頓幀 0.08 秒 + 全畫面色差閃光震波
-    state.hitStopTimer = 0.08;
-    state.chromaticFlashTimer = 0.36;
     pools.eBullets.clear();
 
     if (bs.barsLeft === 3) {
       bs.phase = 2;
-      state.chromaticColor = '#f59e0b';
-      spawnShockwave(pools, bs.x, bs.y, 260, '#f59e0b');
-      spawnShockwave(pools, bs.x, bs.y, 140, '#fef08a');
-      spawnExplosion(pools, bs.x, bs.y, 18, '#fbbf24', 240);
-      audioSys.explosion(true);
+      triggerRadialImpactFlash(state, bs.x, bs.y, '#f59e0b', 0.38, 22, 0.085, 0.028);
+      spawnBigExplosion(pools, bs.x, bs.y, '#fbbf24', 1.25);
+      audioSys.subBassBoom(1.0);
       showBanner(state, `⚠ ${bs.name} 外層裝甲擊破！(剩餘 3 條血)`);
     } else if (bs.barsLeft === 2) {
       bs.phase = 2;
-      state.chromaticColor = '#c084fc';
-      spawnShockwave(pools, bs.x, bs.y, 300, '#c084fc');
-      spawnShockwave(pools, bs.x, bs.y, 165, '#f0abfc');
-      spawnExplosion(pools, bs.x, bs.y, 24, '#c084fc', 260);
-      audioSys.explosion(true);
+      triggerRadialImpactFlash(state, bs.x, bs.y, '#c084fc', 0.4, 26, 0.095, 0.034);
+      spawnBigExplosion(pools, bs.x, bs.y, '#c084fc', 1.4);
+      audioSys.subBassBoom(1.1);
       showBanner(state, `⚡ ${bs.name} 核心覺醒，彈幕加速！(剩餘 2 條血)`);
     } else if (bs.barsLeft === 1) {
       bs.berserk = true;
       bs.phase = 3;
       bs.specialCd = 0.9;
-      state.shake = 24;
-      state.chromaticColor = '#ef4444';
+      triggerRadialImpactFlash(state, bs.x, bs.y, '#ef4444', 0.48, 32, 0.115, 0.045);
+      spawnBigExplosion(pools, bs.x, bs.y, '#ef4444', 1.7);
       spawnShockwave(pools, bs.x, bs.y, 380, '#ef4444');
       spawnShockwave(pools, bs.x, bs.y, 210, '#fde047');
-      spawnExplosion(pools, bs.x, bs.y, 36, '#ef4444', 320);
-      spawnExplosion(pools, bs.x, bs.y, 16, '#fbbf24', 220);
-      audioSys.nuke();
+      audioSys.subBassBoom(1.28);
       audioSys.syncBgmIntensity(state.feverTimer > 0, true);
       showBanner(state, `🔥 終極警告！${bs.name} 進入【狂暴模式】最後一條血條！`);
     }
@@ -1308,24 +1307,29 @@ export function updateBoss(
     pools.hazards.clear();
     addScore(state, 5000 + state.stageIdx * 1000);
     audioSys.stopBgm();
-    audioSys.nuke();
+    triggerRadialImpactFlash(state, bs.x, bs.y, '#fde047', 0.55, 34, 0.12, 0.048);
+    spawnBigExplosion(pools, bs.x, bs.y, '#fbbf24', 1.8);
+    audioSys.subBassBoom(1.35);
   }
 
   if (bs.dying) {
     bs.dieTimer -= dt;
-    state.shake = 12;
+    state.shake = Math.max(state.shake, 14);
     if (Math.random() < 0.45) {
       spawnExplosion(
         pools,
         bs.x + (Math.random() - 0.5) * bs.w,
         bs.y + (Math.random() - 0.5) * bs.h,
-        16,
-        '#fbbf24',
-        260
+        18,
+        Math.random() < 0.5 ? '#fbbf24' : '#f97316',
+        280
       );
       audioSys.explosion(true);
     }
     if (bs.dieTimer <= 0) {
+      triggerRadialImpactFlash(state, bs.x, bs.y, '#ffffff', 0.48, 28, 0.06, 0.04);
+      spawnBigExplosion(pools, bs.x, bs.y, '#fde047', 1.9);
+      audioSys.subBassBoom(1.3);
       state.boss = null;
       onStageClear();
     }

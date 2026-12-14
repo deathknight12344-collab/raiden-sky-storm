@@ -66,6 +66,51 @@ export function drawGlowSprite(
   ctx.globalAlpha = prevAlpha;
 }
 
+const smokeSpriteCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * Returns a cached 64x64 soft translucent multi-stop radial smoke puff canvas.
+ * Renders volumetric semi-transparent explosion smoke at 60 FPS with zero shadowBlur.
+ */
+export function getSmokeSprite(color: string): HTMLCanvasElement {
+  let cached = smokeSpriteCache.get(color);
+  if (cached) return cached;
+
+  const off = document.createElement('canvas');
+  off.width = SPRITE_SIZE;
+  off.height = SPRITE_SIZE;
+  const sctx = off.getContext('2d');
+  if (sctx) {
+    const half = SPRITE_SIZE / 2;
+    const [r, g, b] = parseHexToRgb(color);
+    const grad = sctx.createRadialGradient(half * 0.88, half * 0.88, 2, half, half, half);
+    grad.addColorStop(0, `rgba(${Math.min(255, r + 28)}, ${Math.min(255, g + 28)}, ${Math.min(255, b + 32)}, 0.72)`);
+    grad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, 0.52)`);
+    grad.addColorStop(0.78, `rgba(${Math.max(0, r - 18)}, ${Math.max(0, g - 18)}, ${Math.max(0, b - 18)}, 0.22)`);
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+  }
+  smokeSpriteCache.set(color, off);
+  return off;
+}
+
+export function drawSmokeSprite(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  x: number,
+  y: number,
+  radius: number,
+  alpha = 1
+): void {
+  if (radius <= 0.5 || alpha <= 0.01) return;
+  const sprite = getSmokeSprite(color);
+  const prevAlpha = ctx.globalAlpha;
+  ctx.globalAlpha = prevAlpha * alpha;
+  ctx.drawImage(sprite, x - radius, y - radius, radius * 2, radius * 2);
+  ctx.globalAlpha = prevAlpha;
+}
+
 export function drawAdditiveRing(
   ctx: CanvasRenderingContext2D,
   x: number,

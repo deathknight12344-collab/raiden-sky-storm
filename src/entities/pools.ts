@@ -38,7 +38,7 @@ export type HazardType =
   | 'ice'
   | 'gear';
 export type HazardPhase = 'warn' | 'active' | 'erupt' | 'fire';
-export type ParticleKind = 'glow' | 'spark' | 'smoke';
+export type ParticleKind = 'glow' | 'spark' | 'smoke' | 'flash';
 export type BulletHitTargetId = number | 'BOSS' | 'TURRET_0' | 'TURRET_1' | 'MINIBOSS';
 
 export interface PlayerBullet extends Poolable {
@@ -293,7 +293,7 @@ export function createGamePools(): GamePools {
       maxLife: 0.5,
       kind: 'glow',
     }),
-    340
+    440
   );
 
   const shockwaves = new ObjectPool<ShockwaveEntity>(
@@ -307,7 +307,7 @@ export function createGamePools(): GamePools {
       life: 0.25,
       maxLife: 0.25,
     }),
-    36
+    60
   );
 
   const floatTexts = new ObjectPool<FloatTextEntity>(
@@ -366,6 +366,13 @@ export function createGamePools(): GamePools {
   };
 }
 
+/**
+ * Multi-layered Arcade Explosion:
+ * 1) White-hot blinding core flash ('flash')
+ * 2) Dual expanding shockwaves (for medium/large explosions)
+ * 3) High-velocity metallic sparks ('spark') + incandescent plasma embers ('glow')
+ * 4) Semi-transparent billowing dark smoke puffs ('smoke')
+ */
 export function spawnExplosion(
   pools: GamePools,
   x: number,
@@ -374,18 +381,144 @@ export function spawnExplosion(
   color = '#ff9800',
   speed = 180
 ): void {
+  const isMediumOrBig = count >= 8;
+
+  // Layer 1: White-hot blinding core flash
+  pools.particles.spawn((p) => {
+    p.x = x;
+    p.y = y;
+    p.vx = 0;
+    p.vy = 0;
+    p.r = isMediumOrBig ? Math.min(54, 18 + count * 1.15) : 10 + count * 1.4;
+    p.color = color;
+    p.life = isMediumOrBig ? 0.14 : 0.09;
+    p.maxLife = p.life;
+    p.kind = 'flash';
+  });
+
+  // Layer 2: Dual concentric expanding shockwaves for substantial blasts
+  if (isMediumOrBig) {
+    const outerMaxR = Math.min(180, 48 + count * 3.4);
+    pools.shockwaves.spawn((sw) => {
+      sw.x = x;
+      sw.y = y;
+      sw.r = 6;
+      sw.maxR = outerMaxR;
+      sw.color = color;
+      sw.life = 0.28;
+      sw.maxLife = 0.28;
+    });
+    pools.shockwaves.spawn((sw) => {
+      sw.x = x;
+      sw.y = y;
+      sw.r = 4;
+      sw.maxR = outerMaxR * 0.62;
+      sw.color = '#fef08a';
+      sw.life = 0.19;
+      sw.maxLife = 0.19;
+    });
+  }
+
+  // Layer 3: Semi-transparent billowing smoke clouds behind the blast
+  if (isMediumOrBig) {
+    const smokeCount = Math.min(6, Math.max(2, Math.floor(count / 5)));
+    for (let s = 0; s < smokeCount; s++) {
+      const a = ((Math.PI * 2) / smokeCount) * s + (Math.random() - 0.5) * 0.6;
+      const spd = 28 + Math.random() * 64;
+      pools.particles.spawn((p) => {
+        p.x = x + Math.cos(a) * (4 + Math.random() * 8);
+        p.y = y + Math.sin(a) * (4 + Math.random() * 8);
+        p.vx = Math.cos(a) * spd - 22;
+        p.vy = Math.sin(a) * spd - 14;
+        p.r = 9 + Math.random() * 10;
+        p.color = s % 2 === 0 ? '#1e293b' : '#334155';
+        p.life = 0.45 + Math.random() * 0.38;
+        p.maxLife = p.life;
+        p.kind = 'smoke';
+      });
+    }
+  }
+
+  // Layer 4: High-speed flying sparks + additive plasma fireballs
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
-    const isSpark = i % 3 === 0;
-    const s = (isSpark ? 0.55 + Math.random() * 0.75 : 0.28 + Math.random() * 0.68) * speed;
+    const isSpark = i % 2 === 0;
+    const s = (isSpark ? 0.78 + Math.random() * 0.92 : 0.25 + Math.random() * 0.65) * speed;
     pools.particles.spawn((p) => {
       p.x = x;
       p.y = y;
       p.vx = Math.cos(a) * s;
       p.vy = Math.sin(a) * s;
-      p.r = isSpark ? 1.8 + Math.random() * 2.4 : 2.2 + Math.random() * 4.2;
-      p.color = color;
-      p.life = 0.22 + Math.random() * 0.34;
+      p.r = isSpark ? 1.7 + Math.random() * 2.3 : 2.5 + Math.random() * 4.6;
+      p.color = isSpark && i % 4 === 0 ? '#fef08a' : color;
+      p.life = isSpark ? 0.2 + Math.random() * 0.3 : 0.24 + Math.random() * 0.34;
+      p.maxLife = p.life;
+      p.kind = isSpark ? 'spark' : 'glow';
+    });
+  }
+}
+
+/**
+ * Heavy Flagship / Boss Armor Break Multi-Layer Detonation
+ * (Blinding white-hot core + dual shockwaves + dense sparks + dark smoke ring).
+ */
+export function spawnBigExplosion(
+  pools: GamePools,
+  x: number,
+  y: number,
+  color = '#f97316',
+  scale = 1.0
+): void {
+  const s = Math.max(0.6, Math.min(2.0, scale));
+  // Core blinding flash
+  pools.particles.spawn((p) => {
+    p.x = x;
+    p.y = y;
+    p.vx = 0;
+    p.vy = 0;
+    p.r = 58 * s;
+    p.color = color;
+    p.life = 0.22;
+    p.maxLife = 0.22;
+    p.kind = 'flash';
+  });
+
+  // Dual high-energy shockwaves
+  spawnShockwave(pools, x, y, 220 * s, color);
+  spawnShockwave(pools, x, y, 130 * s, '#fef08a');
+
+  // Billowing semi-transparent smoke ring
+  const smokeCnt = Math.round(7 * s);
+  for (let i = 0; i < smokeCnt; i++) {
+    const a = ((Math.PI * 2) / smokeCnt) * i + (Math.random() - 0.5) * 0.4;
+    const spd = (45 + Math.random() * 85) * s;
+    pools.particles.spawn((p) => {
+      p.x = x + Math.cos(a) * 10;
+      p.y = y + Math.sin(a) * 10;
+      p.vx = Math.cos(a) * spd - 24;
+      p.vy = Math.sin(a) * spd - 16;
+      p.r = (14 + Math.random() * 12) * s;
+      p.color = i % 2 === 0 ? '#18181b' : '#334155';
+      p.life = 0.62 + Math.random() * 0.42;
+      p.maxLife = p.life;
+      p.kind = 'smoke';
+    });
+  }
+
+  // Dense high-velocity flying sparks & plasma fireballs
+  const cnt = Math.round(28 * s);
+  for (let i = 0; i < cnt; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const isSpark = i % 2 === 0;
+    const spd = (isSpark ? 210 + Math.random() * 290 : 75 + Math.random() * 190) * s;
+    pools.particles.spawn((p) => {
+      p.x = x;
+      p.y = y;
+      p.vx = Math.cos(a) * spd;
+      p.vy = Math.sin(a) * spd;
+      p.r = isSpark ? 2.1 + Math.random() * 2.4 : 3.5 + Math.random() * 5.2;
+      p.color = i % 3 === 0 ? '#fde047' : color;
+      p.life = isSpark ? 0.24 + Math.random() * 0.34 : 0.3 + Math.random() * 0.38;
       p.maxLife = p.life;
       p.kind = isSpark ? 'spark' : 'glow';
     });
@@ -423,8 +556,8 @@ export function spawnShockwave(
     sw.r = 8;
     sw.maxR = maxR;
     sw.color = color;
-    sw.life = 0.25;
-    sw.maxLife = 0.25;
+    sw.life = 0.28;
+    sw.maxLife = 0.28;
   });
 }
 
@@ -435,17 +568,17 @@ export function spawnSmokeSpark(pools: GamePools, x: number, y: number): void {
     p.y = y + (Math.random() - 0.5) * 10;
     p.vx = -38 - Math.random() * 34;
     p.vy = -28 - Math.random() * 26;
-    p.r = 6 + Math.random() * 6;
+    p.r = 7 + Math.random() * 6;
     p.color = Math.random() < 0.5 ? '#1e293b' : '#334155';
-    p.life = 0.55 + Math.random() * 0.4;
+    p.life = 0.58 + Math.random() * 0.42;
     p.maxLife = p.life;
     p.kind = 'smoke';
   });
 
   // Intermittent bright crackling sparks from damaged turret mount
-  if (Math.random() < 0.65) {
+  if (Math.random() < 0.68) {
     const a = Math.PI + (Math.random() - 0.5) * 2.2;
-    const s = 90 + Math.random() * 140;
+    const s = 95 + Math.random() * 155;
     pools.particles.spawn((p) => {
       p.x = x + (Math.random() - 0.5) * 8;
       p.y = y + (Math.random() - 0.5) * 8;
@@ -460,37 +593,93 @@ export function spawnSmokeSpark(pools: GamePools, x: number, y: number): void {
   }
 }
 
-/** Metallic impact sparks + micro expanding halo ring when bullets hit armor */
+/**
+ * Directional Metallic Ricochet Sparks + Micro Impact Flash when bullets strike armor.
+ * Uses the bullet's incident velocity (incidentVx, incidentVy) and hull surface normal
+ * (normalX, normalY) to spray high-velocity sparks along the physical reflection cone!
+ */
 export function spawnArmorHitFX(
   pools: GamePools,
   x: number,
   y: number,
   color = '#fde047',
-  sparkCount = 4
+  sparkCount = 5,
+  incidentVx?: number,
+  incidentVy?: number,
+  normalX?: number,
+  normalY?: number
 ): void {
+  // Micro incandescent armor flash
+  pools.particles.spawn((p) => {
+    p.x = x;
+    p.y = y;
+    p.vx = 0;
+    p.vy = 0;
+    p.r = 11 + Math.min(8, sparkCount * 1.1);
+    p.color = color;
+    p.life = 0.08;
+    p.maxLife = 0.08;
+    p.kind = 'flash';
+  });
+
   // Micro expanding ring
   pools.shockwaves.spawn((sw) => {
     sw.x = x;
     sw.y = y;
     sw.r = 3;
-    sw.maxR = 16 + Math.random() * 10;
+    sw.maxR = 17 + Math.random() * 11;
     sw.color = color;
     sw.life = 0.14;
     sw.maxLife = 0.14;
   });
 
-  // Directional ricochet metallic sparks spraying backward-diagonally
+  // Compute physical ricochet reflection angle from incident bullet velocity & surface normal
+  let sprayCenterAng = Math.PI;
+  let coneHalf = 0.95;
+
+  if (incidentVx !== undefined && incidentVy !== undefined) {
+    const iMag = Math.hypot(incidentVx, incidentVy);
+    if (iMag > 1) {
+      const ix = incidentVx / iMag;
+      const iy = incidentVy / iMag;
+
+      let nx = -1;
+      let ny = 0;
+      if (normalX !== undefined && normalY !== undefined) {
+        const nMag = Math.hypot(normalX, normalY);
+        if (nMag > 1) {
+          nx = normalX / nMag;
+          ny = normalY / nMag;
+        }
+      }
+      // Ensure normal opposes incoming bullet vector so sparks bounce outward off armor
+      let dot = ix * nx + iy * ny;
+      if (dot > -0.15) {
+        nx = -ix;
+        ny = -iy;
+        dot = -1;
+      }
+      // Specular reflection vector R = I - 2(I·N)N
+      const rx = ix - 2 * dot * nx;
+      const ry = iy - 2 * dot * ny;
+      sprayCenterAng = Math.atan2(ry, rx);
+      coneHalf = 0.56;
+    }
+  }
+
+  // Directional ricochet metallic sparks spraying along the calculated reflection cone
   for (let i = 0; i < sparkCount; i++) {
-    const a = Math.PI + (Math.random() - 0.5) * 2.1;
-    const s = 140 + Math.random() * 190;
+    const spread = (Math.random() - 0.5) * 2 * coneHalf;
+    const a = sprayCenterAng + spread;
+    const s = 185 + Math.random() * 235;
     pools.particles.spawn((p) => {
       p.x = x;
       p.y = y;
       p.vx = Math.cos(a) * s;
       p.vy = Math.sin(a) * s;
-      p.r = 1.4 + Math.random() * 1.6;
+      p.r = 1.5 + Math.random() * 1.8;
       p.color = i === 0 ? '#ffffff' : i % 2 === 0 ? '#fde047' : color;
-      p.life = 0.12 + Math.random() * 0.14;
+      p.life = 0.13 + Math.random() * 0.16;
       p.maxLife = p.life;
       p.kind = 'spark';
     });

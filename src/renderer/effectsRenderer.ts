@@ -11,7 +11,7 @@ import { currentStage, type GameState } from '../game/gameState';
 import { getComboMul } from '../systems/grazeFeverSystem';
 import { saveSys } from '../systems/saveSystem';
 import { getEquippedChipEntries, getVampiricThreshold } from '../systems/tacticalChipSystem';
-import { drawGlowSprite, drawNeonBeam } from './glowCache';
+import { drawGlowSprite, drawNeonBeam, drawSmokeSprite, parseHexToRgb } from './glowCache';
 import { drawMiniBossHud } from './miniBossRenderer';
 
 export function drawHazards(
@@ -682,59 +682,94 @@ export function drawParticlesAndShockwaves(
   ctx: CanvasRenderingContext2D,
   pools: GamePools
 ): void {
-  // Pass 1: Dark billowing smoke clouds in standard blending (not additive)
+  // Pass 1: Soft translucent billowing smoke clouds in standard blending (cached radial sprite, zero shadowBlur)
   ctx.save();
   pools.particles.forEachActive((pt) => {
     if (pt.kind !== 'smoke') return;
-    const a = Math.max(0, pt.life / pt.maxLife);
-    const r = Math.max(2, pt.r);
-    ctx.globalAlpha = a * 0.72;
-    ctx.fillStyle = pt.color;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = a * 0.45;
-    ctx.fillStyle = '#090d16';
-    ctx.beginPath();
-    ctx.arc(pt.x - r * 0.18, pt.y - r * 0.15, r * 0.62, 0, Math.PI * 2);
-    ctx.fill();
+    const a = Math.max(0, pt.life / Math.max(0.001, pt.maxLife));
+    const r = Math.max(3, pt.r);
+    drawSmokeSprite(ctx, pt.color, pt.x, pt.y, r * 1.45, a * 0.72);
   });
   ctx.restore();
 
-  // Pass 2: Additive neon shockwaves, explosion glows, and crackling sparks
+  // Pass 2: Additive shockwaves, incandescent core flashes, fireballs & directional metallic sparks
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // Dual-ring neon shockwaves
+  // Multi-layer additive shockwave rings (soft tinted outer halo + bright inner pressure rim)
   pools.shockwaves.forEachActive((sw) => {
-    const a = Math.max(0, sw.life / sw.maxLife);
-    const r = Math.max(1, sw.r);
-    ctx.globalAlpha = a * 0.42;
+    const a = Math.max(0, sw.life / Math.max(0.001, sw.maxLife));
+    const r = Math.max(2, sw.r);
+    const [cr, cg, cb] = parseHexToRgb(sw.color);
+
+    // Subtle expanding inner pressure wave wash
+    if (r > 18) {
+      const ringGrad = ctx.createRadialGradient(sw.x, sw.y, Math.max(1, r * 0.65), sw.x, sw.y, r);
+      ringGrad.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);
+      ringGrad.addColorStop(0.75, `rgba(${cr},${cg},${cb},${(a * 0.24).toFixed(3)})`);
+      ringGrad.addColorStop(1, `rgba(255,255,255,${(a * 0.42).toFixed(3)})`);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = ringGrad;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = a * 0.46;
     ctx.strokeStyle = sw.color;
-    ctx.lineWidth = 10;
+    ctx.lineWidth = Math.max(6, Math.min(15, r * 0.14));
     ctx.beginPath();
     ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.globalAlpha = a * 0.95;
+    ctx.globalAlpha = a * 0.96;
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
     ctx.stroke();
   });
 
-  // Neon bloom explosion particles + luminous spark streaks
+  // Additive explosion particles: white-hot core flash, flying metallic sparks, plasma embers
   pools.particles.forEachActive((pt) => {
     if (pt.kind === 'smoke') return;
-    const a = Math.max(0, pt.life / pt.maxLife);
+    const a = Math.max(0, pt.life / Math.max(0.001, pt.maxLife));
+
+    if (pt.kind === 'flash') {
+      // Blinding white-hot explosion core flash + 4-point arcade starburst glint
+      const expand = 1.35 - a * 0.55;
+      const rad = Math.max(4, pt.r * expand);
+      ctx.globalAlpha = 1;
+      drawGlowSprite(ctx, pt.color, pt.x, pt.y, rad * 1.85, a * 0.92);
+      drawGlowSprite(ctx, '#ffffff', pt.x, pt.y, rad * 1.15, a);
+
+      // Crisp 4-point starburst cross glint
+      const spikeLen = rad * (1.25 + (1 - a) * 0.5);
+      const spikeW = Math.max(1.8, rad * 0.16 * a);
+      ctx.globalAlpha = a * 0.95;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(pt.x - spikeLen, pt.y);
+      ctx.lineTo(pt.x - spikeW, pt.y - spikeW);
+      ctx.lineTo(pt.x, pt.y - spikeLen * 0.82);
+      ctx.lineTo(pt.x + spikeW, pt.y - spikeW);
+      ctx.lineTo(pt.x + spikeLen, pt.y);
+      ctx.lineTo(pt.x + spikeW, pt.y + spikeW);
+      ctx.lineTo(pt.x, pt.y + spikeLen * 0.82);
+      ctx.lineTo(pt.x - spikeW, pt.y + spikeW);
+      ctx.closePath();
+      ctx.fill();
+      return;
+    }
+
     const r = Math.max(0.6, pt.r * (0.45 + 0.55 * a));
     if (pt.kind === 'spark') {
-      const tailX = pt.x - pt.vx * 0.032;
-      const tailY = pt.y - pt.vy * 0.032;
-      ctx.globalAlpha = a * 0.85;
+      // High-speed tapered directional metallic spark streak
+      const tailX = pt.x - pt.vx * 0.042;
+      const tailY = pt.y - pt.vy * 0.042;
+      ctx.globalAlpha = a * 0.88;
       ctx.strokeStyle = pt.color;
-      ctx.lineWidth = Math.max(1.5, r * 1.4);
+      ctx.lineWidth = Math.max(1.6, r * 1.45);
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(tailX, tailY);
@@ -743,15 +778,18 @@ export function drawParticlesAndShockwaves(
 
       ctx.globalAlpha = a;
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(0.8, r * 0.6);
+      ctx.lineWidth = Math.max(0.9, r * 0.65);
+      ctx.beginPath();
+      ctx.moveTo((pt.x + tailX) * 0.5, (pt.y + tailY) * 0.5);
+      ctx.lineTo(pt.x, pt.y);
       ctx.stroke();
     } else {
       ctx.globalAlpha = 1;
-      drawGlowSprite(ctx, pt.color, pt.x, pt.y, r * 2.8, a * 0.88);
+      drawGlowSprite(ctx, pt.color, pt.x, pt.y, r * 2.9, a * 0.88);
       ctx.globalAlpha = a;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, Math.max(0.5, r * 0.48), 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, Math.max(0.5, r * 0.5), 0, Math.PI * 2);
       ctx.fill();
     }
   });
@@ -760,13 +798,62 @@ export function drawParticlesAndShockwaves(
 
   // Float texts
   pools.floatTexts.forEachActive((ft) => {
-    ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+    ctx.globalAlpha = Math.max(0, ft.life / Math.max(0.001, ft.maxLife));
     ctx.fillStyle = ft.color;
     ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(ft.text, ft.x, ft.y);
   });
   ctx.globalAlpha = 1;
+}
+
+/**
+ * Full-screen radial light burst & starburst impact rays on Boss Armor Breaks and Player Ultimates.
+ * Pure additive radial gradients + rays (zero shadowBlur, 60 FPS).
+ */
+export function drawRadialImpactFlash(
+  ctx: CanvasRenderingContext2D,
+  state: GameState
+): void {
+  if (state.radialFlashTimer <= 0) return;
+  const ratio = Math.max(0, Math.min(1, state.radialFlashTimer / Math.max(0.05, state.radialFlashMax)));
+  const easeOut = 1 - Math.pow(1 - ratio, 2);
+  const cx = state.radialFlashX;
+  const cy = state.radialFlashY;
+  const [r, g, b] = parseHexToRgb(state.radialFlashColor);
+  const maxDist = Math.hypot(CANVAS_W, CANVAS_H);
+  const waveRadius = maxDist * (0.28 + (1 - ratio) * 0.88);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Full-screen radial gradient burst radiating from impact epicenter
+  const radGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, waveRadius);
+  radGrad.addColorStop(0, `rgba(255,255,255,${(easeOut * 0.72).toFixed(3)})`);
+  radGrad.addColorStop(0.24, `rgba(${r},${g},${b},${(easeOut * 0.44).toFixed(3)})`);
+  radGrad.addColorStop(0.62, `rgba(${r},${g},${b},${(easeOut * 0.16).toFixed(3)})`);
+  radGrad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  ctx.fillStyle = radGrad;
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Dynamic high-contrast radial sunburst speed rays on initial impact peak
+  if (ratio > 0.25) {
+    const rayAlpha = ((ratio - 0.25) / 0.75) * 0.34;
+    const rayCount = 12;
+    ctx.fillStyle = `rgba(255,255,255,${rayAlpha.toFixed(3)})`;
+    for (let i = 0; i < rayCount; i++) {
+      const a = ((Math.PI * 2) / rayCount) * i + (1 - ratio) * 0.28;
+      const spread = i % 2 === 0 ? 0.048 : 0.026;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a - spread) * maxDist, cy + Math.sin(a - spread) * maxDist);
+      ctx.lineTo(cx + Math.cos(a + spread) * maxDist, cy + Math.sin(a + spread) * maxDist);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
 }
 
 export function drawChromaticShockFlash(
