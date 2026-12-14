@@ -22,7 +22,7 @@ import type {
 } from '../game/types';
 import { drawPlayerShip } from '../renderer/shipRenderer';
 import { spriteLoader } from '../renderer/spriteLoader';
-import { audioSys } from '../systems/audioSystem';
+import { audioSys } from '../systems/audio';
 import { getAtkMul } from '../systems/grazeFeverSystem';
 import { bindInstantButton } from '../systems/inputSystem';
 import { saveSys } from '../systems/saveSystem';
@@ -50,7 +50,37 @@ export class UIManager {
     this.renderShipSelectUI();
     this.renderStartStageButtons();
     this.syncStartUltButtons();
+    this.syncAudioUI();
     spriteLoader.onShipSpriteLoaded(() => this.renderShipSelectUI());
+    audioSys.onStateChange(() => this.syncAudioUI());
+  }
+
+  private syncAudioUI(): void {
+    const muteBtn = document.getElementById('btn-mute');
+    if (muteBtn) muteBtn.textContent = audioSys.muted ? '🔇' : '🔊';
+
+    const bgmInput = document.getElementById('vol-bgm') as HTMLInputElement | null;
+    const bgmVal = document.getElementById('vol-bgm-val');
+    const bgmPct = Math.round(audioSys.bgmVolume * 100);
+    if (bgmInput) bgmInput.value = String(bgmPct);
+    if (bgmVal) bgmVal.textContent = `${bgmPct}%`;
+
+    const sfxInput = document.getElementById('vol-sfx') as HTMLInputElement | null;
+    const sfxVal = document.getElementById('vol-sfx-val');
+    const sfxPct = Math.round(audioSys.sfxVolume * 100);
+    if (sfxInput) sfxInput.value = String(sfxPct);
+    if (sfxVal) sfxVal.textContent = `${sfxPct}%`;
+
+    const badge = document.getElementById('audio-source-badge');
+    if (badge) {
+      const src = audioSys.getActiveBgmSource();
+      const hasMp3 =
+        audioSys.getTrackStatus('normal') === 'available' ||
+        audioSys.getTrackStatus('boss') === 'available';
+      const isMp3 = src === 'mp3' || (src === 'idle' && hasMp3);
+      badge.textContent = isMp3 ? 'MP3 音檔' : '合成音';
+      badge.classList.toggle('mp3', isMp3);
+    }
   }
 
   private bindStaticControls(): void {
@@ -94,16 +124,42 @@ export class UIManager {
       this.engine.jumpToBossTest();
     });
 
+    // Volume slider panel interactions (prevent dragging sliders from moving the ship)
+    const audioPanel = document.getElementById('audio-panel');
+    audioPanel?.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+    audioPanel?.addEventListener('mousedown', (e) => e.stopPropagation());
+
+    const bgmSlider = document.getElementById('vol-bgm') as HTMLInputElement | null;
+    bgmSlider?.addEventListener('input', () => {
+      audioSys.init();
+      audioSys.setBgmVolume(Number(bgmSlider.value) / 100);
+    });
+
+    const sfxSlider = document.getElementById('vol-sfx') as HTMLInputElement | null;
+    sfxSlider?.addEventListener('input', () => {
+      audioSys.init();
+      audioSys.setSfxVolume(Number(sfxSlider.value) / 100);
+    });
+    sfxSlider?.addEventListener('change', () => {
+      audioSys.init();
+      audioSys.powerup();
+    });
+
     // Multi-touch instant HUD buttons
     bindInstantButton('btn-ult', () => this.engine.triggerPlayerUlt());
     bindInstantButton('btn-ult-cycle', () => this.engine.cycleUlt());
     bindInstantButton('btn-armory', () => {
+      document.getElementById('audio-panel')?.classList.add('hidden');
       document.getElementById('armory-panel')?.classList.toggle('hidden');
       this.syncArmoryUI();
     });
-    bindInstantButton('btn-mute', (el) => {
-      audioSys.muted = !audioSys.muted;
-      el.textContent = audioSys.muted ? '🔇 靜音' : '🔊 音樂';
+    bindInstantButton('btn-volume', () => {
+      document.getElementById('armory-panel')?.classList.add('hidden');
+      document.getElementById('audio-panel')?.classList.toggle('hidden');
+      this.syncAudioUI();
+    });
+    bindInstantButton('btn-mute', () => {
+      audioSys.toggleMute();
     });
     bindInstantButton('btn-pause', () => {
       this.engine.togglePause();

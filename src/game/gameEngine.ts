@@ -207,6 +207,7 @@ export class GameEngine {
 
   togglePause(): boolean {
     this.state.paused = !this.state.paused;
+    audioSys.setPaused(this.state.paused);
     this.hooks?.onPauseChanged(this.state.paused);
     return this.state.paused;
   }
@@ -215,6 +216,7 @@ export class GameEngine {
     this.input.resetPointer();
     if (this.state.running && !this.state.paused) {
       this.state.paused = true;
+      audioSys.setPaused(true);
       this.hooks?.onPauseChanged(true);
     }
   }
