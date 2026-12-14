@@ -10,6 +10,7 @@ export class SaveSystem {
   data: SaveData = {
     highScore: 0,
     coins: 0,
+    bossRushBest: 0,
     stageRanks: {},
     clearedDiffs: { easy: false, normal: false, hell: false },
     lockResetV14: true,
@@ -28,6 +29,7 @@ export class SaveSystem {
         if (parsed && typeof parsed === 'object') {
           this.data.highScore = Number(parsed.highScore) || 0;
           this.data.coins = Number(parsed.coins) || 0;
+          this.data.bossRushBest = Number(parsed.bossRushBest) || 0;
           this.data.stageRanks = parsed.stageRanks || {};
           this.data.upgrades = Object.assign(
             { hp: 0, def: 0, atk: 0, spd: 0, ult: 0 },
@@ -63,6 +65,15 @@ export class SaveSystem {
       this.data.highScore = score;
       this.save();
     }
+  }
+
+  recordBossRushBest(streak: number): boolean {
+    if (streak > this.data.bossRushBest) {
+      this.data.bossRushBest = streak;
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   addCoins(amount: number): void {

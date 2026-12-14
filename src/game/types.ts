@@ -155,9 +155,12 @@ export interface UpgradeDef {
   desc: (lv: number) => string;
 }
 
+export type GameMode = 'campaign' | 'boss_rush';
+
 export interface SaveData {
   highScore: number;
   coins: number;
+  bossRushBest: number;
   stageRanks: Record<number, StageRank>;
   clearedDiffs: Record<DifficultyKey, boolean>;
   lockResetV14: boolean;

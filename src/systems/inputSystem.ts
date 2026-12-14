@@ -1,11 +1,27 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import type { GameState } from '../game/gameState';
-import { audioSys } from './audioSystem';
+import { audioSys } from './audio';
 import { saveSys } from './saveSystem';
 
 export interface InputCallbacks {
   onTriggerUlt: () => void;
   onAutoPause: () => void;
+  onCycleUlt?: () => void;
+  onTogglePause?: () => void;
+  onGamepadChange?: (connected: boolean, name: string) => void;
+}
+
+export interface GamepadMoveVector {
+  moveX: number;
+  moveY: number;
+  connected: boolean;
+}
+
+const GAMEPAD_DEADZONE = 0.18;
+
+function isButtonPressed(gp: Gamepad, idx: number): boolean {
+  const btn = gp.buttons[idx];
+  return !!(btn && (btn.pressed || btn.value > 0.5));
 }
 
 export class InputSystem {
@@ -14,6 +30,12 @@ export class InputSystem {
   private lastTouchX = 0;
   private lastTouchY = 0;
   private mouseDown = false;
+
+  // Gamepad edge-trigger state
+  private prevUltPressed = false;
+  private prevCyclePressed = false;
+  private prevPausePressed = false;
+  private gamepadConnected = false;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly state: GameState;
@@ -29,6 +51,89 @@ export class InputSystem {
   resetPointer(): void {
     this.touchId = null;
     this.mouseDown = false;
+  }
+
+  isGamepadConnected(): boolean {
+    return this.gamepadConnected;
+  }
+
+  /**
+   * Polls connected Bluetooth/USB gamepads via Web Gamepad API:
+   * - Left analog stick (axes[0], axes[1]) & D-pad (buttons[12..15]) -> movement
+   * - A (button 0) / X (button 2) -> trigger Ultimate
+   * - B (button 1) / Y (button 3) -> cycle Ultimate
+   * - Start (button 9) -> toggle Pause
+   */
+  pollGamepad(): GamepadMoveVector {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return { moveX: 0, moveY: 0, connected: false };
+    }
+
+    const pads = navigator.getGamepads();
+    let activePad: Gamepad | null = null;
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (p && p.connected) {
+        activePad = p;
+        break;
+      }
+    }
+
+    if (!activePad) {
+      this.prevUltPressed = false;
+      this.prevCyclePressed = false;
+      this.prevPausePressed = false;
+      this.gamepadConnected = false;
+      return { moveX: 0, moveY: 0, connected: false };
+    }
+
+    this.gamepadConnected = true;
+
+    // Start button (9): toggle pause even while paused
+    const pausePressed = isButtonPressed(activePad, 9);
+    if (pausePressed && !this.prevPausePressed && this.state.running) {
+      this.callbacks.onTogglePause?.();
+    }
+    this.prevPausePressed = pausePressed;
+
+    // A (0) or X (2): trigger Ultimate
+    const ultPressed = isButtonPressed(activePad, 0) || isButtonPressed(activePad, 2);
+    if (ultPressed && !this.prevUltPressed && this.state.running && !this.state.paused) {
+      audioSys.init();
+      this.callbacks.onTriggerUlt();
+    }
+    this.prevUltPressed = ultPressed;
+
+    // B (1) or Y (3): cycle Ultimate
+    const cyclePressed = isButtonPressed(activePad, 1) || isButtonPressed(activePad, 3);
+    if (cyclePressed && !this.prevCyclePressed && this.state.running && !this.state.paused) {
+      audioSys.init();
+      this.callbacks.onCycleUlt?.();
+    }
+    this.prevCyclePressed = cyclePressed;
+
+    // Left Analog Stick (axes 0, 1) with deadzone + D-Pad (buttons 12-15)
+    let rawX = activePad.axes[0] ?? 0;
+    let rawY = activePad.axes[1] ?? 0;
+    if (Math.abs(rawX) < GAMEPAD_DEADZONE) rawX = 0;
+    if (Math.abs(rawY) < GAMEPAD_DEADZONE) rawY = 0;
+
+    let dpadX = 0;
+    let dpadY = 0;
+    if (isButtonPressed(activePad, 14)) dpadX -= 1;
+    if (isButtonPressed(activePad, 15)) dpadX += 1;
+    if (isButtonPressed(activePad, 12)) dpadY -= 1;
+    if (isButtonPressed(activePad, 13)) dpadY += 1;
+
+    let moveX = Math.abs(rawX) > 0 ? rawX : dpadX;
+    let moveY = Math.abs(rawY) > 0 ? rawY : dpadY;
+    const mag = Math.hypot(moveX, moveY);
+    if (mag > 1) {
+      moveX /= mag;
+      moveY /= mag;
+    }
+
+    return { moveX, moveY, connected: true };
   }
 
   private getCanvasScale(): { sx: number; sy: number } {
@@ -49,6 +154,20 @@ export class InputSystem {
 
     window.addEventListener('keyup', (e) => {
       this.keys[e.code] = false;
+    });
+
+    window.addEventListener('gamepadconnected', (e) => {
+      const ev = e as GamepadEvent;
+      this.gamepadConnected = true;
+      this.callbacks.onGamepadChange?.(true, ev.gamepad?.id || 'Bluetooth Controller');
+    });
+
+    window.addEventListener('gamepaddisconnected', () => {
+      this.gamepadConnected = false;
+      this.prevUltPressed = false;
+      this.prevCyclePressed = false;
+      this.prevPausePressed = false;
+      this.callbacks.onGamepadChange?.(false, '');
     });
 
     this.canvas.addEventListener(
