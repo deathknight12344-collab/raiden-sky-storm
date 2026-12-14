@@ -252,9 +252,15 @@ export interface GameState {
   skyPhase: number;
   lightningAlpha: number;
   shake: number;
+  cameraZoomKick: number;
   hitStopTimer: number;
   chromaticFlashTimer: number;
   chromaticColor: string;
+  radialFlashTimer: number;
+  radialFlashMax: number;
+  radialFlashX: number;
+  radialFlashY: number;
+  radialFlashColor: string;
   warningTimer: number;
   bannerMsg: string;
   bannerTimer: number;
@@ -368,9 +374,15 @@ export function createInitialGameState(): GameState {
     skyPhase: 0,
     lightningAlpha: 0,
     shake: 0,
+    cameraZoomKick: 0,
     hitStopTimer: 0,
     chromaticFlashTimer: 0,
     chromaticColor: '#ef4444',
+    radialFlashTimer: 0,
+    radialFlashMax: 0.35,
+    radialFlashX: CANVAS_W * 0.5,
+    radialFlashY: CANVAS_H * 0.5,
+    radialFlashColor: '#fde047',
     warningTimer: 0,
     bannerMsg: '',
     bannerTimer: 0,
@@ -433,4 +445,30 @@ export function showBanner(state: GameState, text: string): void {
 
 export function scheduleEvent(state: GameState, delay: number, fn: () => void): void {
   state.scheduledEvents.push({ t: delay, fn });
+}
+
+/**
+ * Triggers a synchronized arcade impact burst:
+ * full-screen radial flash + chromatic split + hit-stop freeze + high-tension camera shake & zoom kick.
+ */
+export function triggerRadialImpactFlash(
+  state: GameState,
+  x: number,
+  y: number,
+  color: string,
+  duration = 0.36,
+  shake = 22,
+  hitStop = 0.085,
+  zoomKick = 0.032
+): void {
+  state.radialFlashX = x;
+  state.radialFlashY = y;
+  state.radialFlashColor = color;
+  state.radialFlashMax = Math.max(0.08, duration);
+  state.radialFlashTimer = Math.max(state.radialFlashTimer, duration);
+  state.chromaticColor = color;
+  state.chromaticFlashTimer = Math.max(state.chromaticFlashTimer, duration);
+  state.shake = Math.max(state.shake, shake);
+  state.hitStopTimer = Math.max(state.hitStopTimer, hitStop);
+  state.cameraZoomKick = Math.max(state.cameraZoomKick, zoomKick);
 }

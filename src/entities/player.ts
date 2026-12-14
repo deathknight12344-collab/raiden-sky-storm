@@ -5,7 +5,7 @@ import {
   SECONDARY_ORDER,
   SECONDARY_WEAPONS,
 } from '../config/weapons';
-import { showBanner, type GameState } from '../game/gameState';
+import { showBanner, triggerRadialImpactFlash, type GameState } from '../game/gameState';
 import { audioSys } from '../systems/audioSystem';
 import {
   addScore,
@@ -27,6 +27,7 @@ import { applyDamageToEnemy } from './enemy';
 import { applyDamageToMiniBoss } from './miniBoss';
 import {
   spawnArmorHitFX,
+  spawnBigExplosion,
   spawnExplosion,
   spawnFloatText,
   spawnShockwave,
@@ -421,24 +422,34 @@ export function triggerUlt(
 
   if (p.ultType === 'nuke') {
     p.invuln = Math.max(p.invuln, 1.8);
+    const nx = Math.min(CANVAS_W - 140, p.x + 220);
+    const ny = p.y;
     state.ultActive = {
       type: 'nuke',
-      x: Math.min(CANVAS_W - 140, p.x + 220),
-      y: p.y,
+      x: nx,
+      y: ny,
       r: 10,
       maxR: 820,
       delay: 0.35,
       exploded: false,
     };
-    audioSys.nuke();
+    triggerRadialImpactFlash(state, p.x + 24, p.y, '#fbbf24', 0.24, 14, 0.055, 0.02);
+    spawnShockwave(pools, p.x + 24, p.y, 120, '#fde047');
+    audioSys.laserWarn();
   } else if (p.ultType === 'beam') {
     p.invuln = Math.max(p.invuln, 3.2);
     state.ultActive = { type: 'beam', timer: 3.0, maxTimer: 3.0, tickCd: 0 };
-    audioSys.nuke();
+    triggerRadialImpactFlash(state, p.x + 36, p.y, '#38bdf8', 0.38, 22, 0.085, 0.036);
+    spawnShockwave(pools, p.x + 32, p.y, 190, '#38bdf8');
+    spawnShockwave(pools, p.x + 32, p.y, 110, '#ffffff');
+    audioSys.subBassBoom(1.0);
+    audioSys.bossLaser();
   } else if (p.ultType === 'emp') {
     p.invuln = Math.max(p.invuln, 2.2);
     state.ultActive = { type: 'emp', timer: 1.0, maxTimer: 1.0, r: 10, maxR: 1100 };
-    state.shake = 14;
+    triggerRadialImpactFlash(state, p.x, p.y, '#c084fc', 0.4, 24, 0.09, 0.038);
+    spawnShockwave(pools, p.x, p.y, 260, '#c084fc');
+    spawnShockwave(pools, p.x, p.y, 150, '#ffffff');
     audioSys.emp();
     pools.eBullets.forEachActive((b) => {
       pools.items.spawn((it) => {
@@ -510,7 +521,8 @@ export function damagePlayer(
   p.hp--;
   state.stageTookDamage = true;
   p.invuln = 2.0 + defLv * 0.1;
-  state.shake = 12;
+  state.shake = 16;
+  state.cameraZoomKick = Math.max(state.cameraZoomKick, 0.02);
   state.combo = 0;
   state.comboTimer = 0;
   audioSys.explosion(true);
@@ -535,7 +547,9 @@ export function updateActiveUlt(
     if (u.delay <= 0) {
       if (!u.exploded) {
         u.exploded = true;
-        state.shake = 18;
+        triggerRadialImpactFlash(state, u.x, u.y, '#fde047', 0.46, 30, 0.1, 0.044);
+        spawnBigExplosion(pools, u.x, u.y, '#fbbf24', 1.65);
+        audioSys.nuke();
         pools.eBullets.clear();
         pools.hazards.clear();
         pools.enemies.forEachActive((e) => {
@@ -578,7 +592,7 @@ export function updateActiveUlt(
     }
   } else if (u.type === 'beam') {
     u.timer -= dt;
-    state.shake = 6;
+    state.shake = Math.max(state.shake, 7.5);
     const beamHalfH = 85;
     pools.eBullets.forEachActive((b) => {
       if (b.x > p.x && Math.abs(b.y - p.y) < beamHalfH + 15) {
@@ -743,7 +757,9 @@ export function updatePlayerBullets(
         const isPointBlank = b.type === 'vulcan' && Math.hypot(e.x - p.x, e.y - p.y) < 175;
         const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
         const crit = rollChipCrit(state, pools, baseHitDmg, e.x, e.y, isPointBlank);
+        const isCritHit = crit.isCrit || isPointBlank;
         applyDamageToEnemy(state, pools, e, crit.dmg, b.burn, 0, onUltChanged);
+        if (isCritHit) audioSys.critHit();
         if (isPointBlank && state.floatCd <= 0) {
           spawnFloatText(pools, e.x, e.y, 'CRIT!', '#fb923c');
           state.floatCd = 0.14;
@@ -751,20 +767,20 @@ export function updatePlayerBullets(
         tryTriggerChainLightning(state, pools, e.x, e.y, crit.dmg, e.id, chainCallbacks);
         if (b.pierce) {
           b.hitIds?.add(e.id);
-          spawnArmorHitFX(pools, e.x, e.y, crit.isCrit ? '#facc15' : b.color, 3);
+          spawnArmorHitFX(pools, e.x, e.y, crit.isCrit ? '#facc15' : b.color, 3, b.vx, b.vy, b.x - e.x, b.y - e.y);
         } else {
           b.active = false;
           if (b.aoe > 0) {
             triggerAoE(b.x, b.y);
-            spawnArmorHitFX(pools, b.x, b.y, b.color, 5);
+            spawnArmorHitFX(pools, b.x, b.y, b.color, 5, b.vx, b.vy, b.x - e.x, b.y - e.y);
           } else {
             const fxColor = crit.isCrit ? '#facc15' : isPointBlank ? '#f97316' : b.color;
-            spawnArmorHitFX(pools, b.x, b.y, fxColor, crit.isCrit || isPointBlank ? 6 : 4);
+            spawnArmorHitFX(pools, b.x, b.y, fxColor, isCritHit ? 6 : 4, b.vx, b.vy, b.x - e.x, b.y - e.y);
             spawnExplosion(
               pools,
               b.x,
               b.y,
-              crit.isCrit || isPointBlank ? 3 : 2,
+              isCritHit ? 3 : 2,
               fxColor,
               95
             );
@@ -783,22 +799,25 @@ export function updatePlayerBullets(
           const isPointBlank = b.type === 'vulcan' && Math.hypot(mb.x - p.x, mb.y - p.y) < 195;
           const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
           const crit = rollChipCrit(state, pools, baseHitDmg, b.x, b.y, isPointBlank);
-          applyDamageToMiniBoss(state, pools, crit.dmg, false, b.pierceDef || 0, onUltChanged);
+          const isCritHit = crit.isCrit || isPointBlank;
+          applyDamageToMiniBoss(state, pools, crit.dmg, false, b.pierceDef || 0, onUltChanged, isCritHit);
           if (isPointBlank && state.floatCd <= 0) {
             spawnFloatText(pools, b.x, b.y, 'CRIT!', '#fb923c');
             state.floatCd = 0.16;
           }
           tryTriggerChainLightning(state, pools, b.x, b.y, crit.dmg, 'MINIBOSS', chainCallbacks);
+          const nx = b.x - mb.x;
+          const ny = b.y - mb.y;
           if (b.pierce) {
             b.hitIds?.add('MINIBOSS');
-            spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : b.color, 4);
+            spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : b.color, 5, b.vx, b.vy, nx, ny);
           } else {
             b.active = false;
             if (b.aoe > 0) {
               triggerAoE(b.x, b.y);
-              spawnArmorHitFX(pools, b.x, b.y, b.color, 6);
+              spawnArmorHitFX(pools, b.x, b.y, b.color, 7, b.vx, b.vy, nx, ny);
             } else {
-              spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : b.color, 5);
+              spawnArmorHitFX(pools, b.x, b.y, isCritHit ? '#facc15' : b.color, isCritHit ? 7 : 5, b.vx, b.vy, nx, ny);
               spawnExplosion(pools, b.x, b.y, 2, b.color, 100);
             }
           }
@@ -851,6 +870,7 @@ export function updatePlayerBullets(
           const isPointBlank = b.type === 'vulcan' && Math.hypot(tx - p.x, ty - p.y) < 210;
           const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
           const crit = rollChipCrit(state, pools, baseHitDmg, b.x, b.y, isPointBlank);
+          const isCritHit = crit.isCrit || isPointBlank;
           applyDamageToBossTurret(
             state,
             pools,
@@ -858,19 +878,22 @@ export function updatePlayerBullets(
             crit.dmg,
             false,
             b.pierceDef || 0,
-            onUltChanged
+            onUltChanged,
+            isCritHit
           );
           tryTriggerChainLightning(state, pools, b.x, b.y, crit.dmg, null, chainCallbacks);
+          const nx = b.x - tx;
+          const ny = b.y - ty;
           if (b.pierce) {
             b.hitIds?.add(hitKey);
-            spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 4);
+            spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 5, b.vx, b.vy, nx, ny);
           } else {
             b.active = false;
             if (b.aoe > 0) {
               triggerAoE(b.x, b.y);
-              spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 6);
+              spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 7, b.vx, b.vy, nx, ny);
             } else {
-              spawnArmorHitFX(pools, b.x, b.y, '#fbbf24', 5);
+              spawnArmorHitFX(pools, b.x, b.y, isCritHit ? '#facc15' : '#fbbf24', isCritHit ? 8 : 6, b.vx, b.vy, nx, ny);
               spawnExplosion(pools, b.x, b.y, 2, '#fbbf24', 110);
             }
           }
@@ -886,7 +909,8 @@ export function updatePlayerBullets(
           const isPointBlank = b.type === 'vulcan' && Math.hypot(bs.x - p.x, bs.y - p.y) < 210;
           const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
           const crit = rollChipCrit(state, pools, baseHitDmg, b.x, b.y, isPointBlank);
-          applyDamageToBoss(state, crit.dmg, false, b.pierceDef || 0);
+          const isCritHit = crit.isCrit || isPointBlank || b.pierceDef >= 0.3;
+          applyDamageToBoss(state, crit.dmg, false, b.pierceDef || 0, isCritHit);
           if (state.floatCd <= 0) {
             if (isPointBlank) {
               spawnFloatText(pools, b.x, b.y, 'CRIT!', '#fb923c');
@@ -897,16 +921,29 @@ export function updatePlayerBullets(
             }
           }
           tryTriggerChainLightning(state, pools, b.x, b.y, crit.dmg, 'BOSS', chainCallbacks);
+          // Compute surface normal from boss center to impact point for physical incident-angle ricochet sparks
+          const nx = b.x - bs.x;
+          const ny = b.y - bs.y;
           if (b.pierce) {
             b.hitIds?.add('BOSS');
-            spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : b.color, 4);
+            spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : b.color, 5, b.vx, b.vy, nx, ny);
           } else {
             b.active = false;
             if (b.aoe > 0) {
               triggerAoE(b.x, b.y);
-              spawnArmorHitFX(pools, b.x, b.y, b.color, 6);
+              spawnArmorHitFX(pools, b.x, b.y, b.color, 8, b.vx, b.vy, nx, ny);
             } else {
-              spawnArmorHitFX(pools, b.x, b.y, crit.isCrit ? '#facc15' : isPointBlank ? '#f97316' : b.color, 5);
+              spawnArmorHitFX(
+                pools,
+                b.x,
+                b.y,
+                crit.isCrit ? '#facc15' : isPointBlank ? '#f97316' : b.color,
+                isCritHit ? 8 : 6,
+                b.vx,
+                b.vy,
+                nx,
+                ny
+              );
               spawnExplosion(pools, b.x, b.y, 2, b.color, 100);
             }
           }

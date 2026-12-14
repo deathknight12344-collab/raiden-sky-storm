@@ -1,5 +1,10 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
-import { currentStage, showBanner, type GameState } from '../game/gameState';
+import {
+  currentStage,
+  showBanner,
+  triggerRadialImpactFlash,
+  type GameState,
+} from '../game/gameState';
 import type { MiniBossArchetype } from '../game/types';
 import { audioSys } from '../systems/audioSystem';
 import { trackBountyMiniBossKill } from '../systems/bountySystem';
@@ -13,8 +18,8 @@ import {
 } from '../systems/tacticalChipSystem';
 import { spawnEnemy } from './enemy';
 import {
+  spawnBigExplosion,
   spawnEnemyBullet,
-  spawnExplosion,
   spawnFloatText,
   spawnShockwave,
   type GamePools,
@@ -109,7 +114,8 @@ export function applyDamageToMiniBoss(
   dmg: number,
   isUlt = false,
   pierceDef = 0,
-  onUltChanged?: () => void
+  onUltChanged?: () => void,
+  isCrit = false
 ): boolean {
   const mb = state.miniBoss;
   if (!mb || mb.retreating) return false;
@@ -126,11 +132,10 @@ export function applyDamageToMiniBoss(
     if (mb.shield <= 0 && !mb.shieldBroken) {
       mb.shieldBroken = true;
       mb.stunTimer = 0.45;
-      state.shake = Math.max(state.shake, 8);
-      spawnShockwave(pools, mb.x, mb.y, 110, '#38bdf8');
-      spawnExplosion(pools, mb.x, mb.y, 16, '#7dd3fc', 200);
+      triggerRadialImpactFlash(state, mb.x, mb.y, '#38bdf8', 0.24, 14, 0.05, 0.02);
+      spawnBigExplosion(pools, mb.x, mb.y, '#38bdf8', 0.85);
       spawnFloatText(pools, mb.x, mb.y - 36, '💥 破盾！', '#38bdf8');
-      audioSys.explosion(true);
+      audioSys.subBassBoom(0.75);
       addScore(state, 600);
     } else {
       audioSys.shieldBlock();
@@ -148,16 +153,11 @@ export function applyDamageToMiniBoss(
     const stageId = mb.stageId;
     state.miniBoss = null;
 
-    // Dramatic arcade defeat VFX
-    state.shake = 16;
-    state.hitStopTimer = 0.06;
-    state.chromaticFlashTimer = 0.28;
-    state.chromaticColor = '#fbbf24';
-    spawnShockwave(pools, bx, by, 185, '#fbbf24');
-    spawnShockwave(pools, bx, by, 110, '#ffffff');
-    spawnExplosion(pools, bx, by, 34, '#f97316', 280);
-    spawnExplosion(pools, bx, by, 18, '#fde047', 210);
-    audioSys.nuke();
+    // Dramatic arcade defeat VFX + Sub-bass boom
+    triggerRadialImpactFlash(state, bx, by, '#fbbf24', 0.36, 22, 0.08, 0.032);
+    spawnBigExplosion(pools, bx, by, '#f97316', 1.25);
+    spawnShockwave(pools, bx, by, 140, '#ffffff');
+    audioSys.subBassBoom(1.12);
 
     // Guaranteed Weapon Upgrade Chip ('U')
     pools.items.spawn((it) => {
@@ -202,7 +202,8 @@ export function applyDamageToMiniBoss(
     return true;
   }
 
-  audioSys.hit();
+  if (isCrit) audioSys.critHit();
+  else audioSys.armorHit();
   return false;
 }
 

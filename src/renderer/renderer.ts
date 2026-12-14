@@ -1,3 +1,4 @@
+import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { getOrbitPodPositions } from '../entities/player';
 import type { GamePools } from '../entities/pools';
 import type { BackgroundProps, GameState } from '../game/gameState';
@@ -14,6 +15,7 @@ import {
   drawLightningArcs,
   drawParticlesAndShockwaves,
   drawPlayerBullets,
+  drawRadialImpactFlash,
 } from './effectsRenderer';
 import { drawEnemy } from './enemyRenderer';
 import { drawAdditiveRing, drawGlowSprite, drawMuzzleFlash } from './glowCache';
@@ -30,8 +32,17 @@ export class GameRenderer {
   draw(state: GameState, pools: GamePools, bg: BackgroundProps): void {
     const ctx = this.ctx;
     ctx.save();
-    if (state.shake > 0) {
-      ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+    // High-tension arcade camera shake + micro zoom kick + slight rotational punch on heavy impacts
+    if (state.shake > 0.05 || state.cameraZoomKick > 0.0005) {
+      const mag = state.shake;
+      const ox = (Math.random() - 0.5) * mag * 1.15;
+      const oy = (Math.random() - 0.5) * mag * 1.15;
+      const zoom = 1 + state.cameraZoomKick;
+      const tilt = mag > 10 ? (Math.random() - 0.5) * Math.min(0.016, (mag - 10) * 0.00075) : 0;
+      ctx.translate(CANVAS_W * 0.5 + ox, CANVAS_H * 0.5 + oy);
+      if (tilt !== 0) ctx.rotate(tilt);
+      if (zoom !== 1) ctx.scale(zoom, zoom);
+      ctx.translate(-CANVAS_W * 0.5, -CANVAS_H * 0.5);
     }
 
     // Layer 1 & 2: Far atmospheric glow + Mid-ground 20-stage parallax silhouettes
@@ -173,7 +184,8 @@ export class GameRenderer {
     // Layer 3: High-speed Foreground Parallax Atmospheric Particles
     drawForegroundAtmosphere(ctx, state, bg);
 
-    // Full-screen chromatic aberration impact flash on Boss Armor Break / Berserk
+    // Full-screen radial light burst & chromatic aberration impact flash on Boss Armor Break / Ultimates
+    drawRadialImpactFlash(ctx, state);
     drawChromaticShockFlash(ctx, state);
 
     // Razor-sharp HUD always on top

@@ -411,9 +411,9 @@ export function updateCurrentStage(state: GameState, pools: GamePools, dt: numbe
     if (state.waveTimer >= wLen) {
       state.wave = 5;
       state.warningTimer = 2.8;
-      audioSys.playTone(440, 220, 0.35, 'sawtooth', 0.14);
-      scheduleEvent(state, 0.55, () => {
-        if (state.running) audioSys.playTone(440, 220, 0.35, 'sawtooth', 0.14);
+      audioSys.bossWarningSiren();
+      scheduleEvent(state, 1.35, () => {
+        if (state.running && !state.boss) audioSys.bossWarningSiren();
       });
     }
   } else if (state.wave === 5) {

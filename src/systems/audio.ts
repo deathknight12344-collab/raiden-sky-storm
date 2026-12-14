@@ -70,16 +70,29 @@ interface SynthTrackDef {
   title: string;
   genre: string;
   baseBpm: number;
-  guitarStyle: 'crunch' | 'metal';
-  bassStyle: 'rock' | 'synth';
+  guitarStyle: 'industrial' | 'metal';
+  bassStyle: 'industrial' | 'synth';
   barRoots: readonly number[]; // 8 bars, bass root MIDI
   guitarBarRoots: readonly number[]; // 8 bars, guitar power chord root MIDI
-  padChords?: ReadonlyArray<readonly number[]>; // optional 8-bar symphonic / synthwave chords
-  arpChords?: ReadonlyArray<readonly number[]>; // optional 8-bar 16th-note arp chord tones
-  doubleKickBars: readonly number[]; // bar indices (0..7) with double-bass 16th pedal bursts
-  hiHatStyle: 'rock16' | 'cyber16' | 'metal16';
-  getRhythmHit: (bar: number, stepInBar: number, rootMidi: number, overdrive: boolean) => RhythmHit | null;
-  getBassNote: (bar: number, stepInBar: number, rootMidi: number, overdrive: boolean) => { midi: number; len: number; accent: boolean } | null;
+  /** Dramatic synth strings chords triggered on 4-bar phrases (bars 0 & 4) with harmonic shift on bars 2 & 6 */
+  stringChords: ReadonlyArray<readonly number[]>;
+  /** Optional industrial pulse synth texture (pure sawtooth/triangle, zero harsh square) */
+  arpChords?: ReadonlyArray<readonly number[]>;
+  /** Breakbeat kick accent profile */
+  breakbeatStyle: 'industrial_break' | 'cyber_break' | 'dark_break' | 'boss_assault';
+  getRhythmHit: (
+    bar: number,
+    stepInBar: number,
+    rootMidi: number,
+    pressure: boolean
+  ) => RhythmHit | null;
+  getBassNote: (
+    bar: number,
+    stepInBar: number,
+    rootMidi: number,
+    pressure: boolean
+  ) => { midi: number; len: number; accent: boolean } | null;
+  /** High-register distorted Lead Guitar Solo (engaged during Boss Battle or FEVER) */
   soloMap: Readonly<Record<number, SoloNote>>;
 }
 
@@ -129,10 +142,10 @@ function midiToFreq(midi: number): number {
 }
 
 /**
- * Generates an asymmetric vacuum-tube guitar distortion transfer curve for WaveShaperNode.
- * Asymmetry introduces warm even-order harmonics alongside crisp odd-order clipping.
+ * Generates an asymmetric tube-industrial guitar distortion transfer curve for WaveShaperNode.
+ * Soft-saturates harmonics warmly without brittle digital fizz.
  */
-function createTubeDistortionCurve(drive: number, asymmetry = 0.16): Float32Array<ArrayBuffer> {
+function createTubeDistortionCurve(drive: number, asymmetry = 0.14): Float32Array<ArrayBuffer> {
   const samples = 1024;
   const curve = new Float32Array(new ArrayBuffer(samples * 4));
   const norm = Math.tanh((1 + asymmetry) * drive) || 1;
@@ -145,16 +158,15 @@ function createTubeDistortionCurve(drive: number, asymmetry = 0.16): Float32Arra
 }
 
 /**
- * Generates a compact stereo plate/gated reverb impulse response for punchy arcade rock snare & solos.
+ * Generates a tight short stereo plate reverb impulse for crisp breakbeat snare snap.
  */
-function createRockReverbImpulse(ctx: AudioContext, durationSec = 0.34, decay = 3.2): AudioBuffer {
+function createTightBreakReverb(ctx: AudioContext, durationSec = 0.21, decay = 3.8): AudioBuffer {
   const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
   const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const data = impulse.getChannelData(ch);
     for (let i = 0; i < length; i++) {
       const t = i / length;
-      // Subtle early-reflection density + fast rock gated-plate tail
       const env = Math.pow(1 - t, decay);
       data[i] = (Math.random() * 2 - 1) * env;
     }
@@ -163,452 +175,495 @@ function createRockReverbImpulse(ctx: AudioContext, durationSec = 0.34, decay = 
 }
 
 // ============================================================================
-// 5 Original Arcade Rock & Synthwave Tracks (4 Stage Themes + 176 BPM Boss)
+// Scheme B: 90s Korean Classic Online-Game Industrial Electronic Rock × Breakbeat
+// Stage Tracks: 140 BPM | Boss Battle Track: 164 BPM
 // ============================================================================
 
 const SYNTH_TRACKS: Record<SynthTrackId, SynthTrackDef> = {
-  // 1. 高速疾走硬式搖滾 — 154 BPM, E Minor
+  // 1. 工業碎拍疾走搖滾 — 140 BPM, E Minor
   hard_rock: {
     id: 'hard_rock',
-    title: '疾風蒼穹 (Sky Storm Overdrive)',
-    genre: '高速疾走硬式搖滾',
-    baseBpm: 154,
-    guitarStyle: 'crunch',
-    bassStyle: 'rock',
-    barRoots: [40, 36, 38, 35, 40, 43, 45, 47],
-    guitarBarRoots: [40, 48, 50, 47, 40, 43, 45, 47],
-    doubleKickBars: [3, 7],
-    hiHatStyle: 'rock16',
-    getRhythmHit: (bar, step, root, overdrive) => {
-      // Classic arcade hard rock: open power chords on accents + tight palm-muted chugs
+    title: '鋼鐵蒼穹 (Steel Horizon Break)',
+    genre: '工業電子搖滾 × Breakbeat',
+    baseBpm: 140,
+    guitarStyle: 'industrial',
+    bassStyle: 'industrial',
+    barRoots: [40, 40, 36, 38, 40, 43, 36, 35],
+    guitarBarRoots: [40, 40, 48, 50, 40, 43, 48, 47],
+    // 4-bar dramatic orchestral synth strings (bars 0 & 4 long epic swells, harmonic resolution)
+    stringChords: [
+      [52, 59, 64, 67], // Em (Bars 0-3 epic minor tension)
+      [52, 59, 64, 67],
+      [48, 55, 60, 64], // Cmaj
+      [50, 57, 62, 66], // D
+      [52, 59, 64, 71], // Em9 (Bars 4-7 soaring climax)
+      [55, 62, 67, 71], // G
+      [48, 55, 60, 67], // C5/G
+      [47, 54, 59, 66], // B5 tension turnaround
+    ],
+    breakbeatStyle: 'industrial_break',
+    getRhythmHit: (bar, step, root, pressure) => {
+      // Syncopated 8th/16th Palm-Muted Power-Chord Chug locked to Beat 1 (0) & Beat 2.5 (6)
       if (bar === 7 && step >= 12) {
-        return step % 2 === 0 ? { midi: root + (step === 14 ? 2 : 0), palmMute: false, len: 2, gain: 0.95 } : null;
+        return step % 2 === 0
+          ? { midi: root + (step === 14 ? 2 : 0), palmMute: true, len: 1.5, gain: 0.96 }
+          : null;
       }
-      if (step === 0) return { midi: root, palmMute: false, len: 3, gain: 1.0 };
-      if (step === 3 || step === 4 || step === 5) return { midi: root, palmMute: true, len: 1, gain: 0.72 };
-      if (step === 6) return { midi: root, palmMute: false, len: 2, gain: 0.95 };
-      if (step === 8 || step === 9) return { midi: root, palmMute: true, len: 1, gain: 0.7 };
-      if (step === 10) return { midi: root + (bar % 2 === 0 ? 3 : 2), palmMute: false, len: 2, gain: 0.92 };
-      if (step === 12 || step === 14 || (overdrive && (step === 13 || step === 15))) {
-        return { midi: root, palmMute: true, len: 1, gain: 0.74 };
+      if (step === 0) return { midi: root, palmMute: true, len: 1.8, gain: 1.0 };
+      if (step === 2 || step === 3) return { midi: root, palmMute: true, len: 1, gain: 0.78 };
+      if (step === 6) return { midi: root + (bar % 2 === 1 ? 3 : 0), palmMute: false, len: 2, gain: 0.95 };
+      if (step === 8 || step === 9) return { midi: root, palmMute: true, len: 1, gain: 0.76 };
+      if (step === 10) return { midi: root + (bar % 2 === 0 ? 3 : 2), palmMute: true, len: 1.5, gain: 0.92 };
+      if (step === 12) return { midi: root, palmMute: true, len: 1, gain: 0.8 };
+      if (step === 14 || (pressure && (step === 5 || step === 13 || step === 15))) {
+        return { midi: root, palmMute: true, len: 1, gain: 0.78 };
       }
       return null;
     },
-    getBassNote: (_bar, step, root, overdrive) => {
-      if (step % 2 !== 0 && !overdrive) return null;
-      const octave = step === 6 || step === 10 || step === 14 ? 12 : 0;
-      const accent = step === 0 || step === 6 || step === 10;
-      return { midi: root + octave, len: step % 2 === 0 ? 1.8 : 1, accent };
+    getBassNote: (_bar, step, root, pressure) => {
+      // Heavy industrial breakbeat bass hugging Beat 1 (0), Beat 2.5 (6), Beat 3.5 (10), and 16th pickups
+      if (step === 0 || step === 6 || step === 10) {
+        return { midi: root, len: 1.8, accent: true };
+      }
+      if (step === 2 || step === 8 || step === 12 || step === 14) {
+        return { midi: root + (step === 14 ? 12 : 0), len: 1.2, accent: false };
+      }
+      if (pressure && (step === 3 || step === 9 || step === 15)) {
+        return { midi: root, len: 0.9, accent: false };
+      }
+      return null;
     },
     soloMap: {
-      // Section A: Heroic arcade E-minor rock theme
-      0: { midi: 76, len: 3, slideFrom: 74, vibrato: true }, // E5
-      3: { midi: 79, len: 3 }, // G5
-      6: { midi: 81, len: 4, vibrato: true }, // A5
-      10: { midi: 79, len: 2 }, // G5
-      12: { midi: 78, len: 2 }, // F#5
-      14: { midi: 76, len: 2 }, // E5
+      // High-register distorted lead solo (activates on FEVER / Boss)
+      0: { midi: 76, len: 3, slideFrom: 74, vibrato: true },
+      3: { midi: 79, len: 3 },
+      6: { midi: 81, len: 4, vibrato: true },
+      10: { midi: 79, len: 2 },
+      12: { midi: 78, len: 2 },
+      14: { midi: 76, len: 2 },
 
-      16: { midi: 79, len: 3, slideFrom: 76 }, // G5
-      19: { midi: 83, len: 3, vibrato: true }, // B5
-      22: { midi: 84, len: 4, vibrato: true }, // C6
-      26: { midi: 83, len: 2 }, // B5
-      28: { midi: 79, len: 4, vibrato: true }, // G5
+      16: { midi: 79, len: 3, slideFrom: 76 },
+      19: { midi: 83, len: 3, vibrato: true },
+      22: { midi: 84, len: 4, vibrato: true },
+      26: { midi: 83, len: 2 },
+      28: { midi: 79, len: 4, vibrato: true },
 
-      32: { midi: 81, len: 3, slideFrom: 79 }, // A5
-      35: { midi: 83, len: 3 }, // B5
-      38: { midi: 86, len: 4, vibrato: true }, // D6
-      42: { midi: 84, len: 2 }, // C6
-      44: { midi: 83, len: 2 }, // B5
-      46: { midi: 81, len: 2 }, // A5
+      32: { midi: 81, len: 3, slideFrom: 79 },
+      35: { midi: 83, len: 3 },
+      38: { midi: 86, len: 4, vibrato: true },
+      42: { midi: 84, len: 2 },
+      44: { midi: 83, len: 2 },
+      46: { midi: 81, len: 2 },
 
-      48: { midi: 83, len: 6, slideFrom: 81, vibrato: true }, // B5
-      54: { midi: 79, len: 2 }, // G5
-      56: { midi: 78, len: 4, vibrato: true }, // F#5
-      60: { midi: 76, len: 2 }, // E5
-      62: { midi: 74, len: 2 }, // D5
+      48: { midi: 83, len: 6, slideFrom: 81, vibrato: true },
+      54: { midi: 79, len: 2 },
+      56: { midi: 78, len: 4, vibrato: true },
+      60: { midi: 76, len: 2 },
+      62: { midi: 74, len: 2 },
 
-      // Section B: Soaring high-register shred solo!
-      64: { midi: 88, len: 4, slideFrom: 86, vibrato: true, gain: 1.05 }, // E6
-      68: { midi: 86, len: 2 }, // D6
-      70: { midi: 83, len: 2 }, // B5
-      72: { midi: 81, len: 2 }, // A5
-      74: { midi: 79, len: 2 }, // G5
-      76: { midi: 81, len: 4, vibrato: true }, // A5
+      64: { midi: 88, len: 4, slideFrom: 86, vibrato: true, gain: 1.05 },
+      68: { midi: 86, len: 2 },
+      70: { midi: 83, len: 2 },
+      72: { midi: 81, len: 2 },
+      74: { midi: 79, len: 2 },
+      76: { midi: 81, len: 4, vibrato: true },
 
-      80: { midi: 83, len: 2 }, // B5
-      82: { midi: 86, len: 2 }, // D6
-      84: { midi: 88, len: 2 }, // E6
-      86: { midi: 86, len: 2 }, // D6
-      88: { midi: 83, len: 4, vibrato: true }, // B5
-      92: { midi: 79, len: 4 }, // G5
+      80: { midi: 83, len: 2 },
+      82: { midi: 86, len: 2 },
+      84: { midi: 88, len: 2 },
+      86: { midi: 86, len: 2 },
+      88: { midi: 83, len: 4, vibrato: true },
+      92: { midi: 79, len: 4 },
 
-      96: { midi: 81, len: 2 }, // A5
-      98: { midi: 83, len: 2 }, // B5
-      100: { midi: 84, len: 2 }, // C6
-      102: { midi: 86, len: 2 }, // D6
-      104: { midi: 88, len: 4, vibrato: true }, // E6
-      108: { midi: 86, len: 2 }, // D6
-      110: { midi: 84, len: 2 }, // C6
+      96: { midi: 81, len: 2 },
+      98: { midi: 83, len: 2 },
+      100: { midi: 84, len: 2 },
+      102: { midi: 86, len: 2 },
+      104: { midi: 88, len: 4, vibrato: true },
+      108: { midi: 86, len: 2 },
+      110: { midi: 84, len: 2 },
 
-      112: { midi: 83, len: 6, slideFrom: 81, vibrato: true, gain: 1.05 }, // B5
-      118: { midi: 81, len: 2 }, // A5
-      120: { midi: 83, len: 2 }, // B5
-      122: { midi: 86, len: 2 }, // D6
-      124: { midi: 88, len: 4, vibrato: true, gain: 1.08 }, // E6 climax
+      112: { midi: 83, len: 6, slideFrom: 81, vibrato: true, gain: 1.05 },
+      118: { midi: 81, len: 2 },
+      120: { midi: 83, len: 2 },
+      122: { midi: 86, len: 2 },
+      124: { midi: 88, len: 4, vibrato: true, gain: 1.08 },
     },
   },
 
-  // 2. 賽博龐克重低音搖滾 — 144 BPM, C# Minor
+  // 2. 賽博工業碎拍電子搖滾 — 140 BPM, C# Minor
   cyber_rock: {
     id: 'cyber_rock',
-    title: '霓虹超載 (Neon Cyberdrive)',
-    genre: '賽博龐克重低音搖滾',
-    baseBpm: 144,
+    title: '霓虹碎拍矩陣 (Cyber Break Matrix)',
+    genre: '賽博工業電子搖滾 × Breakbeat',
+    baseBpm: 140,
     guitarStyle: 'metal',
     bassStyle: 'synth',
-    barRoots: [37, 33, 35, 32, 37, 40, 42, 44],
-    guitarBarRoots: [49, 45, 47, 44, 49, 52, 42, 44],
-    arpChords: [
-      [61, 64, 68, 73], // C#m
-      [57, 61, 64, 69], // A
-      [59, 63, 66, 71], // B
-      [56, 59, 63, 68], // G#m
-      [61, 64, 68, 73], // C#m
-      [64, 68, 71, 76], // E
-      [54, 57, 61, 66], // F#m
-      [56, 61, 63, 68], // G#sus/5
+    barRoots: [37, 37, 33, 35, 37, 40, 42, 44],
+    guitarBarRoots: [49, 49, 45, 47, 49, 52, 42, 44],
+    stringChords: [
+      [49, 56, 61, 64], // C#m
+      [49, 56, 61, 64],
+      [45, 52, 57, 61], // A
+      [47, 54, 59, 63], // B
+      [49, 56, 61, 68], // C#m
+      [52, 59, 64, 68], // E
+      [54, 61, 66, 69], // F#m
+      [56, 61, 63, 68], // G#sus
     ],
-    doubleKickBars: [3, 6, 7],
-    hiHatStyle: 'cyber16',
-    getRhythmHit: (bar, step, root, overdrive) => {
-      // Heavy syncopated industrial / cyberpunk power-chord stabs
-      if (step === 0) return { midi: root, palmMute: false, len: 2, gain: 1.0 };
-      if (step === 2 || step === 3) return { midi: root, palmMute: true, len: 1, gain: 0.72 };
+    arpChords: [
+      [61, 64, 68, 73],
+      [61, 64, 68, 73],
+      [57, 61, 64, 69],
+      [59, 63, 66, 71],
+      [61, 64, 68, 73],
+      [64, 68, 71, 76],
+      [54, 57, 61, 66],
+      [56, 61, 63, 68],
+    ],
+    breakbeatStyle: 'cyber_break',
+    getRhythmHit: (bar, step, root, pressure) => {
+      // Razor-tight industrial syncopated palm-muted power chugs
+      if (step === 0) return { midi: root, palmMute: true, len: 1.6, gain: 1.0 };
+      if (step === 2 || step === 3) return { midi: root, palmMute: true, len: 1, gain: 0.78 };
       if (step === 6) return { midi: root, palmMute: false, len: 2, gain: 0.96 };
-      if (step === 8 || step === 10) return { midi: root, palmMute: true, len: 1, gain: 0.76 };
-      if (step === 11) return { midi: root + (bar % 2 === 0 ? 3 : 2), palmMute: false, len: 2, gain: 0.94 };
-      if (step === 14 || (overdrive && step === 15)) {
-        return { midi: root, palmMute: true, len: 1, gain: 0.8 };
+      if (step === 8 || step === 10) return { midi: root, palmMute: true, len: 1, gain: 0.82 };
+      if (step === 11) return { midi: root + (bar % 2 === 0 ? 3 : 2), palmMute: true, len: 1.4, gain: 0.92 };
+      if (step === 14 || (pressure && (step === 5 || step === 9 || step === 15))) {
+        return { midi: root, palmMute: true, len: 1, gain: 0.82 };
       }
       return null;
     },
-    getBassNote: (_bar, step, root) => {
-      // Relentless rolling 16th-note cyberpunk heavy bassline
-      const octave = step % 4 === 2 || step === 15 ? 12 : 0;
-      const accent = step % 4 === 0 || step === 6 || step === 14;
-      return { midi: root + octave, len: 0.95, accent };
+    getBassNote: (_bar, step, root, pressure) => {
+      if (step === 0 || step === 6 || step === 10) {
+        return { midi: root, len: 1.5, accent: true };
+      }
+      if (step % 2 === 0 || (pressure && (step === 3 || step === 7 || step === 15))) {
+        const octave = step === 14 ? 12 : 0;
+        return { midi: root + octave, len: 0.95, accent: step === 14 };
+      }
+      return null;
     },
     soloMap: {
-      // Section A: Cutting neon guitar stabs answering the 16th synth arps
-      0: { midi: 73, len: 4, vibrato: true }, // C#5
-      6: { midi: 76, len: 2 }, // E5
-      8: { midi: 75, len: 2 }, // D#5
-      10: { midi: 73, len: 2 }, // C#5
-      12: { midi: 71, len: 4, vibrato: true }, // B4
+      0: { midi: 73, len: 4, vibrato: true },
+      6: { midi: 76, len: 2 },
+      8: { midi: 75, len: 2 },
+      10: { midi: 73, len: 2 },
+      12: { midi: 71, len: 4, vibrato: true },
 
-      16: { midi: 73, len: 2 }, // C#5
-      18: { midi: 76, len: 2 }, // E5
-      20: { midi: 80, len: 4, slideFrom: 78, vibrato: true }, // G#5
-      26: { midi: 76, len: 2 }, // E5
-      28: { midi: 73, len: 4 }, // C#5
+      16: { midi: 73, len: 2 },
+      18: { midi: 76, len: 2 },
+      20: { midi: 80, len: 4, slideFrom: 78, vibrato: true },
+      26: { midi: 76, len: 2 },
+      28: { midi: 73, len: 4 },
 
-      32: { midi: 75, len: 3, slideFrom: 73 }, // D#5
-      35: { midi: 78, len: 3 }, // F#5
-      38: { midi: 80, len: 4, vibrato: true }, // G#5
-      42: { midi: 78, len: 2 }, // F#5
-      44: { midi: 75, len: 4 }, // D#5
+      32: { midi: 75, len: 3, slideFrom: 73 },
+      35: { midi: 78, len: 3 },
+      38: { midi: 80, len: 4, vibrato: true },
+      42: { midi: 78, len: 2 },
+      44: { midi: 75, len: 4 },
 
-      48: { midi: 80, len: 6, slideFrom: 78, vibrato: true }, // G#5
-      56: { midi: 78, len: 2 }, // F#5
-      58: { midi: 76, len: 2 }, // E5
-      60: { midi: 75, len: 4, vibrato: true }, // D#5
+      48: { midi: 80, len: 6, slideFrom: 78, vibrato: true },
+      56: { midi: 78, len: 2 },
+      58: { midi: 76, len: 2 },
+      60: { midi: 75, len: 4, vibrato: true },
 
-      // Section B: High-voltage cyberpunk solo hook
-      64: { midi: 85, len: 3, slideFrom: 83, vibrato: true, gain: 1.05 }, // C#6
-      67: { midi: 83, len: 3 }, // B5
-      70: { midi: 80, len: 4, vibrato: true }, // G#5
-      74: { midi: 76, len: 2 }, // E5
-      76: { midi: 78, len: 2 }, // F#5
-      78: { midi: 80, len: 2 }, // G#5
+      64: { midi: 85, len: 3, slideFrom: 83, vibrato: true, gain: 1.05 },
+      67: { midi: 83, len: 3 },
+      70: { midi: 80, len: 4, vibrato: true },
+      74: { midi: 76, len: 2 },
+      76: { midi: 78, len: 2 },
+      78: { midi: 80, len: 2 },
 
-      80: { midi: 83, len: 4, slideFrom: 80, vibrato: true }, // B5
-      84: { midi: 85, len: 2 }, // C#6
-      86: { midi: 88, len: 4, vibrato: true }, // E6
-      90: { midi: 87, len: 2 }, // D#6
-      92: { midi: 85, len: 4, vibrato: true }, // C#6
+      80: { midi: 83, len: 4, slideFrom: 80, vibrato: true },
+      84: { midi: 85, len: 2 },
+      86: { midi: 88, len: 4, vibrato: true },
+      90: { midi: 87, len: 2 },
+      92: { midi: 85, len: 4, vibrato: true },
 
-      96: { midi: 81, len: 2 }, // A5
-      98: { midi: 83, len: 2 }, // B5
-      100: { midi: 85, len: 2 }, // C#6
-      102: { midi: 81, len: 2 }, // A5
-      104: { midi: 80, len: 4, vibrato: true }, // G#5
-      108: { midi: 78, len: 4 }, // F#5
+      96: { midi: 81, len: 2 },
+      98: { midi: 83, len: 2 },
+      100: { midi: 85, len: 2 },
+      102: { midi: 81, len: 2 },
+      104: { midi: 80, len: 4, vibrato: true },
+      108: { midi: 78, len: 4 },
 
-      112: { midi: 80, len: 4, slideFrom: 78, vibrato: true }, // G#5
-      116: { midi: 83, len: 2 }, // B5
-      118: { midi: 85, len: 2 }, // C#6
-      120: { midi: 87, len: 4, vibrato: true }, // D#6
-      124: { midi: 85, len: 4, vibrato: true, gain: 1.08 }, // C#6
+      112: { midi: 80, len: 4, slideFrom: 78, vibrato: true },
+      116: { midi: 83, len: 2 },
+      118: { midi: 85, len: 2 },
+      120: { midi: 87, len: 4, vibrato: true },
+      124: { midi: 85, len: 4, vibrato: true, gain: 1.08 },
     },
   },
 
-  // 3. 史詩交響金屬 — 164 BPM, D Harmonic Minor
+  // 3. 史詩暗黑工業弦樂搖滾 — 140 BPM, D Harmonic Minor
   symphonic_metal: {
     id: 'symphonic_metal',
-    title: '熾焰神殿 (Crimson Valkyrie)',
-    genre: '史詩交響金屬',
-    baseBpm: 164,
+    title: '熾焰神殿碎拍 (Crimson Industrial)',
+    genre: '暗黑交響工業搖滾 × Breakbeat',
+    baseBpm: 140,
     guitarStyle: 'metal',
-    bassStyle: 'rock',
-    barRoots: [38, 34, 36, 33, 38, 43, 46, 45],
-    guitarBarRoots: [50, 46, 48, 45, 50, 43, 46, 45],
-    padChords: [
-      [62, 65, 69], // Dm
-      [58, 62, 65], // Bb
-      [60, 64, 67], // C
-      [57, 61, 64], // A (harmonic minor V!)
-      [62, 65, 69], // Dm
-      [55, 58, 62], // Gm
-      [58, 62, 65], // Bb
-      [57, 61, 67], // A7
+    bassStyle: 'industrial',
+    barRoots: [38, 38, 34, 33, 38, 43, 46, 45],
+    guitarBarRoots: [50, 50, 46, 45, 50, 43, 46, 45],
+    stringChords: [
+      [50, 57, 62, 65], // Dm
+      [50, 57, 62, 65],
+      [46, 53, 58, 62], // Bb
+      [45, 52, 57, 61], // A (Harmonic Minor V!)
+      [50, 57, 62, 69], // Dm high
+      [55, 58, 62, 67], // Gm
+      [46, 53, 58, 65], // Bb
+      [45, 52, 61, 67], // A7 dramatic pull
     ],
-    doubleKickBars: [0, 2, 3, 4, 6, 7],
-    hiHatStyle: 'metal16',
-    getRhythmHit: (_bar, step, root, overdrive) => {
-      // Power metal gallop: 8th + two 16ths (0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15)
-      const isDownbeat = step % 4 === 0;
-      if (isDownbeat) {
-        return { midi: root, palmMute: step !== 0 && step !== 8, len: step === 0 ? 2 : 1.5, gain: step === 0 ? 1.0 : 0.85 };
+    breakbeatStyle: 'dark_break',
+    getRhythmHit: (_bar, step, root, pressure) => {
+      // Tight galloping palm-muted industrial power chords
+      if (step === 0 || step === 6) {
+        return { midi: root, palmMute: step === 0, len: step === 6 ? 2 : 1.5, gain: 1.0 };
       }
-      if (step % 4 === 2 || step % 4 === 3 || overdrive) {
-        return { midi: root, palmMute: true, len: 1, gain: 0.72 };
+      if (step === 2 || step === 3 || step === 8 || step === 10 || step === 11 || step === 14) {
+        return { midi: root, palmMute: true, len: 1, gain: 0.78 };
       }
-      return null;
-    },
-    getBassNote: (_bar, step, root) => {
-      // Galloping double-time power metal bass
-      if (step % 4 === 1) return null;
-      const octave = step === 10 || step === 14 ? 12 : 0;
-      return { midi: root + octave, len: 1, accent: step % 4 === 0 };
-    },
-    soloMap: {
-      // Section A: Dramatic neoclassical D harmonic minor theme
-      0: { midi: 74, len: 4, vibrato: true }, // D5
-      4: { midi: 77, len: 2 }, // F5
-      6: { midi: 81, len: 4, vibrato: true }, // A5
-      10: { midi: 82, len: 2 }, // Bb5
-      12: { midi: 81, len: 2 }, // A5
-      14: { midi: 79, len: 2 }, // G5
-
-      16: { midi: 77, len: 4, slideFrom: 79, vibrato: true }, // F5
-      20: { midi: 74, len: 2 }, // D5
-      22: { midi: 82, len: 4, vibrato: true }, // Bb5
-      26: { midi: 81, len: 2 }, // A5
-      28: { midi: 77, len: 4 }, // F5
-
-      32: { midi: 79, len: 4, slideFrom: 77, vibrato: true }, // G5
-      36: { midi: 76, len: 2 }, // E5
-      38: { midi: 84, len: 4, vibrato: true }, // C6
-      42: { midi: 82, len: 2 }, // Bb5
-      44: { midi: 79, len: 2 }, // G5
-      46: { midi: 76, len: 2 }, // E5
-
-      48: { midi: 81, len: 4, vibrato: true }, // A5
-      52: { midi: 79, len: 2 }, // G5
-      54: { midi: 77, len: 2 }, // F5
-      56: { midi: 76, len: 4, vibrato: true }, // E5
-      60: { midi: 73, len: 4, vibrato: true }, // C#5 (harmonic minor tension!)
-
-      // Section B: Blazing neoclassical arpeggio shred!
-      64: { midi: 86, len: 2, gain: 1.05 }, // D6
-      66: { midi: 81, len: 2 }, // A5
-      68: { midi: 77, len: 2 }, // F5
-      70: { midi: 81, len: 2 }, // A5
-      72: { midi: 86, len: 2 }, // D6
-      74: { midi: 89, len: 4, vibrato: true, gain: 1.08 }, // F6
-      78: { midi: 88, len: 2 }, // E6
-
-      80: { midi: 86, len: 2 }, // D6
-      82: { midi: 82, len: 2 }, // Bb5
-      84: { midi: 79, len: 2 }, // G5
-      86: { midi: 82, len: 2 }, // Bb5
-      88: { midi: 86, len: 4, vibrato: true }, // D6
-      92: { midi: 84, len: 2 }, // C6
-      94: { midi: 82, len: 2 }, // Bb5
-
-      96: { midi: 82, len: 4, slideFrom: 81, vibrato: true }, // Bb5
-      100: { midi: 81, len: 2 }, // A5
-      102: { midi: 79, len: 2 }, // G5
-      104: { midi: 77, len: 2 }, // F5
-      106: { midi: 79, len: 2 }, // G5
-      108: { midi: 81, len: 4, vibrato: true }, // A5
-
-      112: { midi: 85, len: 2, gain: 1.06 }, // C#6
-      114: { midi: 81, len: 2 }, // A5
-      116: { midi: 85, len: 2 }, // C#6
-      118: { midi: 88, len: 2 }, // E6
-      120: { midi: 85, len: 2 }, // C#6
-      122: { midi: 86, len: 2 }, // D6
-      124: { midi: 88, len: 4, vibrato: true, gain: 1.08 }, // E6 -> resolves to D
-    },
-  },
-
-  // 4. 宇宙合成器搖滾 — 150 BPM, A Minor / C Major Heroic Synthwave Rock
-  cosmic_synth_rock: {
-    id: 'cosmic_synth_rock',
-    title: '星際超音速 (Starlight Hyperdrive)',
-    genre: '宇宙合成器搖滾',
-    baseBpm: 150,
-    guitarStyle: 'crunch',
-    bassStyle: 'synth',
-    barRoots: [33, 41, 36, 43, 41, 43, 45, 40],
-    guitarBarRoots: [45, 41, 48, 43, 41, 43, 45, 40],
-    padChords: [
-      [57, 60, 64], // Am
-      [53, 57, 60], // F
-      [60, 64, 67], // C
-      [55, 59, 62], // G
-      [53, 57, 60], // F
-      [55, 59, 62], // G
-      [57, 60, 64], // Am
-      [52, 56, 59], // E
-    ],
-    arpChords: [
-      [69, 72, 76, 81], // Am
-      [65, 69, 72, 77], // F
-      [67, 72, 76, 79], // C
-      [67, 71, 74, 79], // G
-      [65, 69, 72, 77], // F
-      [67, 71, 74, 79], // G
-      [69, 72, 76, 81], // Am
-      [64, 68, 71, 76], // E
-    ],
-    doubleKickBars: [3, 7],
-    hiHatStyle: 'rock16',
-    getRhythmHit: (_bar, step, root, overdrive) => {
-      // Anthemic open synth-rock chords + driving 8th chugs
-      if (step === 0) return { midi: root, palmMute: false, len: 4, gain: 0.96 };
-      if (step === 6) return { midi: root, palmMute: false, len: 2, gain: 0.9 };
-      if (step === 8) return { midi: root, palmMute: true, len: 1.5, gain: 0.72 };
-      if (step === 10) return { midi: root, palmMute: false, len: 2, gain: 0.9 };
-      if (step === 12 || step === 14 || (overdrive && step === 15)) {
+      if (pressure && (step === 4 || step === 12 || step === 15)) {
         return { midi: root, palmMute: true, len: 1, gain: 0.74 };
       }
       return null;
     },
-    getBassNote: (_bar, step, root) => {
-      // Classic Outrun / Cosmic Synthwave bouncing octave bass
-      if (step % 2 !== 0) return null;
-      const octave = step % 4 === 2 ? 12 : 0;
-      return { midi: root + octave, len: 1.7, accent: step % 4 === 0 };
+    getBassNote: (_bar, step, root, pressure) => {
+      if (step === 0 || step === 6 || step === 10) {
+        return { midi: root, len: 1.4, accent: true };
+      }
+      if (step === 2 || step === 3 || step === 8 || step === 14 || (pressure && step === 11)) {
+        return { midi: root + (step === 14 ? 12 : 0), len: 0.95, accent: false };
+      }
+      return null;
     },
     soloMap: {
-      // Section A: Uplifting starlight synth-rock lead
-      0: { midi: 81, len: 4, slideFrom: 79, vibrato: true }, // A5
-      4: { midi: 79, len: 2 }, // G5
-      6: { midi: 76, len: 4, vibrato: true }, // E5
-      10: { midi: 79, len: 2 }, // G5
-      12: { midi: 81, len: 4, vibrato: true }, // A5
+      0: { midi: 74, len: 4, vibrato: true },
+      4: { midi: 77, len: 2 },
+      6: { midi: 81, len: 4, vibrato: true },
+      10: { midi: 82, len: 2 },
+      12: { midi: 81, len: 2 },
+      14: { midi: 79, len: 2 },
 
-      16: { midi: 84, len: 4, slideFrom: 81, vibrato: true }, // C6
-      20: { midi: 81, len: 2 }, // A5
-      22: { midi: 77, len: 4, vibrato: true }, // F5
-      26: { midi: 79, len: 2 }, // G5
-      28: { midi: 81, len: 4 }, // A5
+      16: { midi: 77, len: 4, slideFrom: 79, vibrato: true },
+      20: { midi: 74, len: 2 },
+      22: { midi: 82, len: 4, vibrato: true },
+      26: { midi: 81, len: 2 },
+      28: { midi: 77, len: 4 },
 
-      32: { midi: 79, len: 3 }, // G5
-      35: { midi: 84, len: 3, vibrato: true }, // C6
-      38: { midi: 88, len: 4, slideFrom: 86, vibrato: true }, // E6
-      42: { midi: 86, len: 2 }, // D6
-      44: { midi: 84, len: 4, vibrato: true }, // C6
+      32: { midi: 79, len: 4, slideFrom: 77, vibrato: true },
+      36: { midi: 76, len: 2 },
+      38: { midi: 84, len: 4, vibrato: true },
+      42: { midi: 82, len: 2 },
+      44: { midi: 79, len: 2 },
+      46: { midi: 76, len: 2 },
 
-      48: { midi: 83, len: 6, slideFrom: 81, vibrato: true }, // B5
-      54: { midi: 79, len: 2 }, // G5
-      56: { midi: 83, len: 4, vibrato: true }, // B5
-      60: { midi: 86, len: 4, vibrato: true }, // D6
+      48: { midi: 81, len: 4, vibrato: true },
+      52: { midi: 79, len: 2 },
+      54: { midi: 77, len: 2 },
+      56: { midi: 76, len: 4, vibrato: true },
+      60: { midi: 73, len: 4, vibrato: true },
 
-      // Section B: Heroic twin-lead cosmic climax
-      64: { midi: 84, len: 3, vibrato: true, gain: 1.04 }, // C6
-      67: { midi: 86, len: 3 }, // D6
-      70: { midi: 88, len: 6, vibrato: true, gain: 1.06 }, // E6
-      76: { midi: 84, len: 2 }, // C6
-      78: { midi: 86, len: 2 }, // D6
+      64: { midi: 86, len: 2, gain: 1.05 },
+      66: { midi: 81, len: 2 },
+      68: { midi: 77, len: 2 },
+      70: { midi: 81, len: 2 },
+      72: { midi: 86, len: 2 },
+      74: { midi: 89, len: 4, vibrato: true, gain: 1.08 },
+      78: { midi: 88, len: 2 },
 
-      80: { midi: 86, len: 4, slideFrom: 84, vibrato: true }, // D6
-      84: { midi: 83, len: 2 }, // B5
-      86: { midi: 79, len: 4, vibrato: true }, // G5
-      90: { midi: 83, len: 2 }, // B5
-      92: { midi: 86, len: 4, vibrato: true }, // D6
+      80: { midi: 86, len: 2 },
+      82: { midi: 82, len: 2 },
+      84: { midi: 79, len: 2 },
+      86: { midi: 82, len: 2 },
+      88: { midi: 86, len: 4, vibrato: true },
+      92: { midi: 84, len: 2 },
+      94: { midi: 82, len: 2 },
 
-      96: { midi: 88, len: 4, slideFrom: 86, vibrato: true, gain: 1.06 }, // E6
-      100: { midi: 86, len: 2 }, // D6
-      102: { midi: 84, len: 2 }, // C6
-      104: { midi: 81, len: 4, vibrato: true }, // A5
-      108: { midi: 84, len: 4 }, // C6
+      96: { midi: 82, len: 4, slideFrom: 81, vibrato: true },
+      100: { midi: 81, len: 2 },
+      102: { midi: 79, len: 2 },
+      104: { midi: 77, len: 2 },
+      106: { midi: 79, len: 2 },
+      108: { midi: 81, len: 4, vibrato: true },
 
-      112: { midi: 83, len: 4, vibrato: true }, // B5
-      116: { midi: 80, len: 2 }, // G#5
-      118: { midi: 83, len: 2 }, // B5
-      120: { midi: 88, len: 6, slideFrom: 86, vibrato: true, gain: 1.08 }, // E6
+      112: { midi: 85, len: 2, gain: 1.06 },
+      114: { midi: 81, len: 2 },
+      116: { midi: 85, len: 2 },
+      118: { midi: 88, len: 2 },
+      120: { midi: 85, len: 2 },
+      122: { midi: 86, len: 2 },
+      124: { midi: 88, len: 4, vibrato: true, gain: 1.08 },
     },
   },
 
-  // 5. 魔王戰重金屬主題曲 — 176 BPM, E Phrygian Dominant / Thrash Metal
+  // 4. 星際電子工業碎拍 — 140 BPM, A Minor
+  cosmic_synth_rock: {
+    id: 'cosmic_synth_rock',
+    title: '星海超頻脈衝 (Astral Break Pulse)',
+    genre: '宇宙工業電子搖滾 × Breakbeat',
+    baseBpm: 140,
+    guitarStyle: 'industrial',
+    bassStyle: 'synth',
+    barRoots: [33, 33, 41, 43, 41, 43, 45, 40],
+    guitarBarRoots: [45, 45, 41, 43, 41, 43, 45, 40],
+    stringChords: [
+      [45, 52, 57, 60], // Am
+      [45, 52, 57, 60],
+      [41, 48, 53, 57], // F
+      [43, 50, 55, 59], // G
+      [41, 48, 53, 60], // Fmaj
+      [43, 50, 55, 62], // G
+      [45, 52, 57, 64], // Am
+      [40, 47, 52, 56], // E major dramatic resolution
+    ],
+    arpChords: [
+      [69, 72, 76, 81],
+      [69, 72, 76, 81],
+      [65, 69, 72, 77],
+      [67, 71, 74, 79],
+      [65, 69, 72, 77],
+      [67, 71, 74, 79],
+      [69, 72, 76, 81],
+      [64, 68, 71, 76],
+    ],
+    breakbeatStyle: 'cyber_break',
+    getRhythmHit: (_bar, step, root, pressure) => {
+      if (step === 0) return { midi: root, palmMute: true, len: 1.8, gain: 0.96 };
+      if (step === 3) return { midi: root, palmMute: true, len: 1, gain: 0.74 };
+      if (step === 6) return { midi: root, palmMute: false, len: 2, gain: 0.94 };
+      if (step === 8 || step === 10 || step === 12 || step === 14) {
+        return { midi: root, palmMute: true, len: 1, gain: step === 10 ? 0.88 : 0.76 };
+      }
+      if (pressure && (step === 2 || step === 9 || step === 15)) {
+        return { midi: root, palmMute: true, len: 1, gain: 0.76 };
+      }
+      return null;
+    },
+    getBassNote: (_bar, step, root, pressure) => {
+      if (step === 0 || step === 6 || step === 10) {
+        return { midi: root, len: 1.5, accent: true };
+      }
+      if (step % 2 === 0 || (pressure && step === 15)) {
+        const octave = step === 6 || step === 14 ? 12 : 0;
+        return { midi: root + octave, len: 1.1, accent: false };
+      }
+      return null;
+    },
+    soloMap: {
+      0: { midi: 81, len: 4, slideFrom: 79, vibrato: true },
+      4: { midi: 79, len: 2 },
+      6: { midi: 76, len: 4, vibrato: true },
+      10: { midi: 79, len: 2 },
+      12: { midi: 81, len: 4, vibrato: true },
+
+      16: { midi: 84, len: 4, slideFrom: 81, vibrato: true },
+      20: { midi: 81, len: 2 },
+      22: { midi: 77, len: 4, vibrato: true },
+      26: { midi: 79, len: 2 },
+      28: { midi: 81, len: 4 },
+
+      32: { midi: 79, len: 3 },
+      35: { midi: 84, len: 3, vibrato: true },
+      38: { midi: 88, len: 4, slideFrom: 86, vibrato: true },
+      42: { midi: 86, len: 2 },
+      44: { midi: 84, len: 4, vibrato: true },
+
+      48: { midi: 83, len: 6, slideFrom: 81, vibrato: true },
+      54: { midi: 79, len: 2 },
+      56: { midi: 83, len: 4, vibrato: true },
+      60: { midi: 86, len: 4, vibrato: true },
+
+      64: { midi: 84, len: 3, vibrato: true, gain: 1.04 },
+      67: { midi: 86, len: 3 },
+      70: { midi: 88, len: 6, vibrato: true, gain: 1.06 },
+      76: { midi: 84, len: 2 },
+      78: { midi: 86, len: 2 },
+
+      80: { midi: 86, len: 4, slideFrom: 84, vibrato: true },
+      84: { midi: 83, len: 2 },
+      86: { midi: 79, len: 4, vibrato: true },
+      90: { midi: 83, len: 2 },
+      92: { midi: 86, len: 4, vibrato: true },
+
+      96: { midi: 88, len: 4, slideFrom: 86, vibrato: true, gain: 1.06 },
+      100: { midi: 86, len: 2 },
+      102: { midi: 84, len: 2 },
+      104: { midi: 81, len: 4, vibrato: true },
+      108: { midi: 84, len: 4 },
+
+      112: { midi: 83, len: 4, vibrato: true },
+      116: { midi: 80, len: 2 },
+      118: { midi: 83, len: 2 },
+      120: { midi: 88, len: 6, slideFrom: 86, vibrato: true, gain: 1.08 },
+    },
+  },
+
+  // 5. 魔王戰高速工業碎拍搖滾 — 164 BPM, E Phrygian Dominant
   boss_metal: {
     id: 'boss_metal',
-    title: '鋼鐵審判 (IRON JUDGMENT)',
-    genre: '魔王戰重金屬主題曲',
-    baseBpm: 176,
+    title: '鋼鐵審判・碎拍超載 (IRON BREAKDOWN)',
+    genre: '魔王戰 164 BPM 工業電子搖滾',
+    baseBpm: 164,
     guitarStyle: 'metal',
-    bassStyle: 'rock',
+    bassStyle: 'industrial',
     barRoots: [40, 40, 40, 41, 48, 50, 40, 43],
     guitarBarRoots: [40, 40, 40, 41, 48, 50, 52, 43],
-    doubleKickBars: [0, 1, 2, 3, 4, 5, 6, 7], // Full double-bass pedal assault!
-    hiHatStyle: 'metal16',
-    getRhythmHit: (bar, step, root) => {
-      // Bar 0..2: Ferocious E-F-G Phrygian thrash metal chug riff
+    stringChords: [
+      [52, 59, 64, 68], // E Phrygian Dominant dramatic swell
+      [52, 59, 64, 68],
+      [53, 60, 65, 69], // Fmaj dark tension
+      [51, 58, 63, 66], // D#dim tension
+      [48, 55, 60, 64], // C
+      [50, 57, 62, 65], // Dm
+      [52, 59, 64, 68], // E
+      [47, 54, 59, 66], // B5 climax turnaround
+    ],
+    breakbeatStyle: 'boss_assault',
+    getRhythmHit: (bar, step, root, pressure) => {
       if (bar <= 2) {
-        if (step === 0) return { midi: 40, palmMute: false, len: 2, gain: 1.05 };
-        if (step === 2 || step === 3 || step === 4 || step === 5) return { midi: 40, palmMute: true, len: 1, gain: 0.78 };
-        if (step === 6) return { midi: bar === 1 ? 43 : 41, palmMute: false, len: 2, gain: 1.05 }; // F5 or G5 accent!
-        if (step === 8 || step === 9) return { midi: 40, palmMute: true, len: 1, gain: 0.78 };
-        if (step === 10) return { midi: bar === 2 ? 45 : 41, palmMute: false, len: 2, gain: 1.02 };
-        if (step === 12 || step === 13) return { midi: 40, palmMute: true, len: 1, gain: 0.8 };
-        if (step === 14) return { midi: bar === 2 ? 43 : 41, palmMute: false, len: 2, gain: 1.05 };
+        if (step === 0) return { midi: 40, palmMute: true, len: 1.6, gain: 1.05 };
+        if (step === 2 || step === 3 || step === 4 || step === 5) {
+          return { midi: 40, palmMute: true, len: 1, gain: 0.82 };
+        }
+        if (step === 6) return { midi: bar === 1 ? 43 : 41, palmMute: false, len: 2, gain: 1.06 };
+        if (step === 8 || step === 9) return { midi: 40, palmMute: true, len: 1, gain: 0.82 };
+        if (step === 10) return { midi: bar === 2 ? 45 : 41, palmMute: true, len: 1.6, gain: 1.0 };
+        if (step === 12 || step === 13) return { midi: 40, palmMute: true, len: 1, gain: 0.84 };
+        if (step === 14 || (pressure && step === 15)) {
+          return { midi: bar === 2 ? 43 : 41, palmMute: step === 15, len: 1.5, gain: 1.02 };
+        }
         return null;
       }
-      // Bar 3: Chromatic thrash descent turnaround (F -> E -> D# -> B)
       if (bar === 3) {
-        if (step === 0) return { midi: 41, palmMute: false, len: 3, gain: 1.06 };
-        if (step === 4) return { midi: 40, palmMute: false, len: 3, gain: 1.06 };
-        if (step === 8) return { midi: 39, palmMute: false, len: 3, gain: 1.06 };
-        if (step === 12 || step === 14) return { midi: 47, palmMute: false, len: 2, gain: 1.08 };
-        return { midi: 40, palmMute: true, len: 1, gain: 0.72 };
+        if (step === 0) return { midi: 41, palmMute: false, len: 2.5, gain: 1.05 };
+        if (step === 4) return { midi: 40, palmMute: false, len: 2.5, gain: 1.05 };
+        if (step === 8) return { midi: 39, palmMute: false, len: 2.5, gain: 1.05 };
+        if (step === 12 || step === 14) return { midi: 47, palmMute: true, len: 1.5, gain: 1.08 };
+        return { midi: 40, palmMute: true, len: 1, gain: 0.78 };
       }
-      // Bar 7: Dramatic chromatic boss breakdown (G -> F# -> F -> B!)
       if (bar === 7) {
-        if (step === 0) return { midi: 43, palmMute: false, len: 3, gain: 1.06 };
-        if (step === 4) return { midi: 42, palmMute: false, len: 3, gain: 1.06 };
-        if (step === 8) return { midi: 41, palmMute: false, len: 3, gain: 1.06 };
-        if (step === 12 || step === 14) return { midi: 47, palmMute: false, len: 2, gain: 1.1 };
+        if (step === 0) return { midi: 43, palmMute: false, len: 2.5, gain: 1.06 };
+        if (step === 4) return { midi: 42, palmMute: false, len: 2.5, gain: 1.06 };
+        if (step === 8) return { midi: 41, palmMute: false, len: 2.5, gain: 1.06 };
+        if (step === 12 || step === 14) return { midi: 47, palmMute: true, len: 1.5, gain: 1.1 };
         return null;
       }
-      // Bars 4..6: Relentless machine-gun power metal gallop
       if (step === 0 || step === 6 || step === 10) {
-        return { midi: root, palmMute: false, len: 2, gain: 1.04 };
+        return { midi: root, palmMute: step !== 6, len: 1.8, gain: 1.04 };
       }
-      return { midi: root, palmMute: true, len: 1, gain: 0.76 };
+      return { midi: root, palmMute: true, len: 1, gain: 0.8 };
     },
     getBassNote: (bar, step, root) => {
-      // Tight heavy metal 16th/8th bass locking with thrash guitar
       if (bar === 3) {
         const m = step < 4 ? 41 : step < 8 ? 40 : step < 12 ? 39 : 35;
-        return step % 2 === 0 ? { midi: m, len: 1.5, accent: step % 4 === 0 } : null;
+        return step % 2 === 0 ? { midi: m, len: 1.4, accent: step % 4 === 0 } : null;
       }
       if (bar === 7) {
         const m = step < 4 ? 43 : step < 8 ? 42 : step < 12 ? 41 : 35;
-        return step % 2 === 0 ? { midi: m, len: 1.5, accent: step % 4 === 0 } : null;
+        return step % 2 === 0 ? { midi: m, len: 1.4, accent: step % 4 === 0 } : null;
       }
       const bassMidi =
         bar <= 2 && (step === 6 || step === 14)
@@ -617,67 +672,66 @@ const SYNTH_TRACKS: Record<SynthTrackId, SynthTrackDef> = {
             : 41
           : root;
       const octave = step === 10 ? 12 : 0;
-      return { midi: bassMidi + octave, len: 0.9, accent: step % 4 === 0 || step === 6 };
+      return { midi: bassMidi + octave, len: 0.9, accent: step === 0 || step === 6 || step === 10 };
     },
     soloMap: {
-      // Section A: Menacing Phrygian Dominant Boss Metal Lead
-      0: { midi: 76, len: 3, vibrato: true, gain: 1.06 }, // E5
-      3: { midi: 77, len: 3 }, // F5 (Phrygian b2!)
-      6: { midi: 80, len: 4, slideFrom: 77, vibrato: true }, // G#5
-      10: { midi: 77, len: 2 }, // F5
-      12: { midi: 76, len: 2 }, // E5
-      14: { midi: 74, len: 2 }, // D5
+      // High-energy Phrygian Dominant distorted guitar lead throughout Boss battle
+      0: { midi: 76, len: 3, vibrato: true, gain: 1.05 },
+      3: { midi: 77, len: 3 },
+      6: { midi: 80, len: 4, slideFrom: 77, vibrato: true },
+      10: { midi: 77, len: 2 },
+      12: { midi: 76, len: 2 },
+      14: { midi: 74, len: 2 },
 
-      16: { midi: 76, len: 2 }, // E5
-      18: { midi: 77, len: 2 }, // F5
-      20: { midi: 80, len: 2 }, // G#5
-      22: { midi: 83, len: 4, slideFrom: 80, vibrato: true }, // B5
-      26: { midi: 84, len: 2 }, // C6
-      28: { midi: 83, len: 2 }, // B5
-      30: { midi: 80, len: 2 }, // G#5
+      16: { midi: 76, len: 2 },
+      18: { midi: 77, len: 2 },
+      20: { midi: 80, len: 2 },
+      22: { midi: 83, len: 4, slideFrom: 80, vibrato: true },
+      26: { midi: 84, len: 2 },
+      28: { midi: 83, len: 2 },
+      30: { midi: 80, len: 2 },
 
-      32: { midi: 81, len: 3, vibrato: true }, // A5
-      35: { midi: 80, len: 3 }, // G#5
-      38: { midi: 77, len: 4, vibrato: true }, // F5
-      42: { midi: 76, len: 2 }, // E5
-      44: { midi: 77, len: 2 }, // F5
-      46: { midi: 80, len: 2 }, // G#5
+      32: { midi: 81, len: 3, vibrato: true },
+      35: { midi: 80, len: 3 },
+      38: { midi: 77, len: 4, vibrato: true },
+      42: { midi: 76, len: 2 },
+      44: { midi: 77, len: 2 },
+      46: { midi: 80, len: 2 },
 
-      48: { midi: 84, len: 4, slideFrom: 83, vibrato: true, gain: 1.08 }, // C6
-      52: { midi: 83, len: 4, vibrato: true }, // B5
-      56: { midi: 80, len: 4, vibrato: true }, // G#5
-      60: { midi: 83, len: 4, vibrato: true }, // B5
+      48: { midi: 84, len: 4, slideFrom: 83, vibrato: true, gain: 1.08 },
+      52: { midi: 83, len: 4, vibrato: true },
+      56: { midi: 80, len: 4, vibrato: true },
+      60: { midi: 83, len: 4, vibrato: true },
 
-      // Section B: Blistering 176 BPM High-Register Metal Shred Solo!
-      64: { midi: 84, len: 2, gain: 1.08 }, // C6
-      66: { midi: 83, len: 2 }, // B5
-      68: { midi: 84, len: 2 }, // C6
-      70: { midi: 88, len: 4, slideFrom: 86, vibrato: true, gain: 1.1 }, // E6
-      74: { midi: 86, len: 2 }, // D6
-      76: { midi: 84, len: 2 }, // C6
-      78: { midi: 83, len: 2 }, // B5
+      64: { midi: 84, len: 2, gain: 1.08 },
+      66: { midi: 83, len: 2 },
+      68: { midi: 84, len: 2 },
+      70: { midi: 88, len: 4, slideFrom: 86, vibrato: true, gain: 1.1 },
+      74: { midi: 86, len: 2 },
+      76: { midi: 84, len: 2 },
+      78: { midi: 83, len: 2 },
 
-      80: { midi: 86, len: 2, gain: 1.08 }, // D6
-      82: { midi: 84, len: 2 }, // C6
-      84: { midi: 86, len: 2 }, // D6
-      86: { midi: 89, len: 4, slideFrom: 88, vibrato: true, gain: 1.1 }, // F6
-      90: { midi: 88, len: 2 }, // E6
-      92: { midi: 86, len: 2 }, // D6
-      94: { midi: 84, len: 2 }, // C6
+      80: { midi: 86, len: 2, gain: 1.08 },
+      82: { midi: 84, len: 2 },
+      84: { midi: 86, len: 2 },
+      86: { midi: 89, len: 4, slideFrom: 88, vibrato: true, gain: 1.1 },
+      90: { midi: 88, len: 2 },
+      92: { midi: 86, len: 2 },
+      94: { midi: 84, len: 2 },
 
-      96: { midi: 88, len: 2, gain: 1.1 }, // E6
-      98: { midi: 86, len: 2 }, // D6
-      100: { midi: 84, len: 2 }, // C6
-      102: { midi: 83, len: 2 }, // B5
-      104: { midi: 80, len: 2 }, // G#5
-      106: { midi: 83, len: 2 }, // B5
-      108: { midi: 84, len: 2 }, // C6
-      110: { midi: 88, len: 2 }, // E6
+      96: { midi: 88, len: 2, gain: 1.1 },
+      98: { midi: 86, len: 2 },
+      100: { midi: 84, len: 2 },
+      102: { midi: 83, len: 2 },
+      104: { midi: 80, len: 2 },
+      106: { midi: 83, len: 2 },
+      108: { midi: 84, len: 2 },
+      110: { midi: 88, len: 2 },
 
-      112: { midi: 89, len: 4, slideFrom: 88, vibrato: true, gain: 1.12 }, // F6 scream!
-      116: { midi: 88, len: 4, vibrato: true, gain: 1.1 }, // E6
-      120: { midi: 87, len: 4, vibrato: true, gain: 1.1 }, // D#6
-      124: { midi: 83, len: 4, vibrato: true, gain: 1.12 }, // B5 turnaround
+      112: { midi: 89, len: 4, slideFrom: 88, vibrato: true, gain: 1.12 },
+      116: { midi: 88, len: 4, vibrato: true, gain: 1.1 },
+      120: { midi: 87, len: 4, vibrato: true, gain: 1.1 },
+      124: { midi: 83, len: 4, vibrato: true, gain: 1.12 },
     },
   },
 };
@@ -718,9 +772,15 @@ export class AudioSystem {
   private bgmBossBerserk = false;
   private pendingOverdriveCrash = false;
 
-  // Shared buffers & Web Audio rock rig buses
+  // SFX micro-throttling timestamps (prevents rapid-fire audio clipping on mobile)
+  private lastHitSfxAt = 0;
+  private lastCritSfxAt = 0;
+  private lastShootSfxAt = 0;
+
+  // Shared buffers & Web Audio industrial rock rig buses
   private noiseBuffer: AudioBuffer | null = null;
   private bgmMasterGain: GainNode | null = null;
+  private sfxMasterGain: GainNode | null = null;
   private rhythmInput: GainNode | null = null;
   private rhythmShaper: WaveShaperNode | null = null;
   private rhythmCabFilter: BiquadFilterNode | null = null;
@@ -730,10 +790,11 @@ export class AudioSystem {
   private bassDriveShaper: WaveShaperNode | null = null;
   private drumBus: GainNode | null = null;
   private drumReverbSend: GainNode | null = null;
+  private stringsBus: GainNode | null = null;
   private synthBus: GainNode | null = null;
 
   // Precomputed WaveShaper distortion curves
-  private crunchCurve: Float32Array<ArrayBuffer> | null = null;
+  private industrialCurve: Float32Array<ArrayBuffer> | null = null;
   private metalCurve: Float32Array<ArrayBuffer> | null = null;
   private soloCurve: Float32Array<ArrayBuffer> | null = null;
   private bassDriveCurve: Float32Array<ArrayBuffer> | null = null;
@@ -842,6 +903,11 @@ export class AudioSystem {
     return this.bgmFever || this.bgmBossBerserk;
   }
 
+  /** Lead distorted guitar solo activates during Boss Battle OR FEVER / Boss Berserk */
+  private isLeadSoloActive(): boolean {
+    return this.bgmMode === 'boss' || this.bgmFever || this.bgmBossBerserk;
+  }
+
   private getSemitoneShift(): number {
     if (this.bgmFever && this.bgmBossBerserk) return 3;
     if (this.bgmFever || this.bgmBossBerserk) return 2;
@@ -849,9 +915,8 @@ export class AudioSystem {
   }
 
   private getTempoMultiplier(): number {
-    if (this.bgmFever && this.bgmBossBerserk) return 1.14;
-    if (this.bgmFever) return 1.09;
-    if (this.bgmBossBerserk) return 1.08;
+    if (this.bgmFever && this.bgmBossBerserk) return 1.1;
+    if (this.bgmFever || this.bgmBossBerserk) return 1.06;
     return 1.0;
   }
 
@@ -895,6 +960,7 @@ export class AudioSystem {
 
   setSfxVolume(vol: number): void {
     this.sfxVolume = clamp01(vol);
+    this.applyTrackVolumes();
     this.saveSettings();
     this.notifyStateChange();
   }
@@ -912,17 +978,23 @@ export class AudioSystem {
   }
 
   private applyTrackVolumes(): void {
-    const master = this.muted ? 0 : this.bgmVolume;
+    const masterBgm = this.muted ? 0 : this.bgmVolume;
+    const masterSfx = this.muted ? 0 : this.sfxVolume;
     for (const mode of ['normal', 'boss'] as BgmMode[]) {
       const slot = this.tracks[mode];
       if (slot.audio) {
-        slot.audio.volume = clamp01(slot.gainFactor * master);
+        slot.audio.volume = clamp01(slot.gainFactor * masterBgm);
       }
     }
     if (this.bgmMasterGain && this.ctx) {
       const now = this.ctx.currentTime;
       this.bgmMasterGain.gain.cancelScheduledValues(now);
-      this.bgmMasterGain.gain.setTargetAtTime(master * 0.72, now, 0.015);
+      this.bgmMasterGain.gain.setTargetAtTime(masterBgm * 0.74, now, 0.015);
+    }
+    if (this.sfxMasterGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.sfxMasterGain.gain.cancelScheduledValues(now);
+      this.sfxMasterGain.gain.setTargetAtTime(masterSfx, now, 0.01);
     }
   }
 
@@ -951,55 +1023,69 @@ export class AudioSystem {
     if (!this.ctx || !this.rhythmShaper || !this.rhythmCabFilter || !this.soloCabFilter) return;
     const track = SYNTH_TRACKS[this.currentSynthTrackId];
     const overdrive = this.isOverdriveActive();
-    const useMetalCurve = track.guitarStyle === 'metal' || overdrive;
-    this.rhythmShaper.curve = useMetalCurve ? this.metalCurve : this.crunchCurve;
+    const useMetalCurve = track.guitarStyle === 'metal' || overdrive || this.bgmMode === 'boss';
+    this.rhythmShaper.curve = useMetalCurve ? this.metalCurve : this.industrialCurve;
 
     const now = this.ctx.currentTime;
-    const targetRhythmCut = overdrive ? 4450 : track.guitarStyle === 'metal' ? 3900 : 3550;
-    const targetSoloCut = overdrive ? 5400 : 4750;
+    // Keep rhythm cabinet warm and tight (palm-muted chugs filtered tightly at 750Hz per-voice)
+    const targetRhythmCut = overdrive || this.bgmMode === 'boss' ? 2850 : 2450;
+    const targetSoloCut = overdrive ? 4600 : 4100;
     this.rhythmCabFilter.frequency.setTargetAtTime(targetRhythmCut, now, 0.04);
     this.soloCabFilter.frequency.setTargetAtTime(targetSoloCut, now, 0.04);
   }
 
   private setupRockRig(ctx: AudioContext): void {
-    this.crunchCurve = createTubeDistortionCurve(9.0, 0.19);
-    this.metalCurve = createTubeDistortionCurve(19.5, 0.12);
-    this.soloCurve = createTubeDistortionCurve(13.5, 0.23);
-    this.bassDriveCurve = createTubeDistortionCurve(3.4, 0.1);
+    this.industrialCurve = createTubeDistortionCurve(11.5, 0.17);
+    this.metalCurve = createTubeDistortionCurve(18.0, 0.13);
+    this.soloCurve = createTubeDistortionCurve(13.0, 0.22);
+    this.bassDriveCurve = createTubeDistortionCurve(3.8, 0.1);
 
-    // Master BGM Bus + Arcade Punch Compressor
+    // Master BGM Bus + Tight Industrial Bus Compressor
     const masterGain = ctx.createGain();
-    masterGain.gain.value = (this.muted ? 0 : this.bgmVolume) * 0.72;
+    masterGain.gain.value = (this.muted ? 0 : this.bgmVolume) * 0.74;
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -16;
-    compressor.knee.value = 12;
-    compressor.ratio.value = 4.2;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.14;
+    compressor.threshold.value = -15;
+    compressor.knee.value = 10;
+    compressor.ratio.value = 4.6;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.12;
     masterGain.connect(compressor);
     compressor.connect(ctx.destination);
     this.bgmMasterGain = masterGain;
 
-    // 1) Rhythm Electric Guitar Amp + 4x12 Cabinet Bus
+    // Master SFX Bus with Soft Limiter (keeps layered explosions & rapid-fire crisp and punchy)
+    const sfxMaster = ctx.createGain();
+    sfxMaster.gain.value = this.muted ? 0 : this.sfxVolume;
+    const sfxLimiter = ctx.createDynamicsCompressor();
+    sfxLimiter.threshold.value = -9;
+    sfxLimiter.knee.value = 6;
+    sfxLimiter.ratio.value = 8;
+    sfxLimiter.attack.value = 0.002;
+    sfxLimiter.release.value = 0.08;
+    sfxMaster.connect(sfxLimiter);
+    sfxLimiter.connect(ctx.destination);
+    this.sfxMasterGain = sfxMaster;
+
+    // 1) Industrial Rhythm Electric Guitar Amp (WaveShaper -> Tight Mid-Low Cabinet)
     const rInput = ctx.createGain();
     rInput.gain.value = 1.0;
     const rShaper = ctx.createWaveShaper();
-    rShaper.curve = this.crunchCurve;
+    rShaper.curve = this.industrialCurve;
     rShaper.oversample = '2x';
     const rHighpass = ctx.createBiquadFilter();
     rHighpass.type = 'highpass';
-    rHighpass.frequency.value = 95;
+    rHighpass.frequency.value = 88;
     const rMid = ctx.createBiquadFilter();
     rMid.type = 'peaking';
-    rMid.frequency.value = 1520;
-    rMid.Q.value = 1.15;
-    rMid.gain.value = 4.5;
+    rMid.frequency.value = 520;
+    rMid.Q.value = 1.1;
+    rMid.gain.value = 3.8;
     const rCab = ctx.createBiquadFilter();
     rCab.type = 'lowpass';
-    rCab.frequency.value = 3650;
-    rCab.Q.value = 1.05;
+    rCab.frequency.value = 2450;
+    rCab.Q.value = 0.9;
     const rOut = ctx.createGain();
-    rOut.gain.value = 0.34;
+    rOut.gain.value = 0.36;
     rInput.connect(rShaper);
     rShaper.connect(rHighpass);
     rHighpass.connect(rMid);
@@ -1010,7 +1096,7 @@ export class AudioSystem {
     this.rhythmShaper = rShaper;
     this.rhythmCabFilter = rCab;
 
-    // 2) Lead Solo Guitar Amp + Presence + Arena Slapback Delay Bus
+    // 2) Lead Solo Electric Guitar Amp (Boss / FEVER — warm singing sawtooth/triangle, zero square)
     const sInput = ctx.createGain();
     sInput.gain.value = 1.0;
     const sShaper = ctx.createWaveShaper();
@@ -1018,18 +1104,18 @@ export class AudioSystem {
     sShaper.oversample = '2x';
     const sHighpass = ctx.createBiquadFilter();
     sHighpass.type = 'highpass';
-    sHighpass.frequency.value = 210;
+    sHighpass.frequency.value = 220;
     const sPresence = ctx.createBiquadFilter();
     sPresence.type = 'peaking';
-    sPresence.frequency.value = 2350;
-    sPresence.Q.value = 1.35;
-    sPresence.gain.value = 5.5;
+    sPresence.frequency.value = 2100;
+    sPresence.Q.value = 1.25;
+    sPresence.gain.value = 5.0;
     const sCab = ctx.createBiquadFilter();
     sCab.type = 'lowpass';
-    sCab.frequency.value = 4750;
-    sCab.Q.value = 0.9;
+    sCab.frequency.value = 4100;
+    sCab.Q.value = 0.85;
     const sOut = ctx.createGain();
-    sOut.gain.value = 0.31;
+    sOut.gain.value = 0.32;
 
     sInput.connect(sShaper);
     sShaper.connect(sHighpass);
@@ -1038,14 +1124,14 @@ export class AudioSystem {
     sCab.connect(sOut);
     sOut.connect(masterGain);
 
-    // Arena Solo Delay Send
+    // Arena Slapback Delay Send for Lead Solos
     const sDelay = ctx.createDelay(0.5);
-    sDelay.delayTime.value = 0.185;
+    sDelay.delayTime.value = 0.214; // ~16th/8th dotted feel at 140 BPM
     const sDelayFilter = ctx.createBiquadFilter();
     sDelayFilter.type = 'lowpass';
-    sDelayFilter.frequency.value = 2700;
+    sDelayFilter.frequency.value = 2400;
     const sDelayFb = ctx.createGain();
-    sDelayFb.gain.value = 0.27;
+    sDelayFb.gain.value = 0.26;
     const sDelayWet = ctx.createGain();
     sDelayWet.gain.value = 0.22;
     sCab.connect(sDelay);
@@ -1058,9 +1144,9 @@ export class AudioSystem {
     this.soloInput = sInput;
     this.soloCabFilter = sCab;
 
-    // 3) Rock Bass Bus (Clean Sub + Driven Mid-Bass Growl)
+    // 3) Industrial Heavy Bass Bus (Clean Sub + Driven Mid-Bass Growl)
     const bassBus = ctx.createGain();
-    bassBus.gain.value = 0.72;
+    bassBus.gain.value = 0.74;
     bassBus.connect(masterGain);
     this.bassBus = bassBus;
 
@@ -1068,29 +1154,29 @@ export class AudioSystem {
     bassShaper.curve = this.bassDriveCurve;
     bassShaper.oversample = '2x';
     const bassMidOut = ctx.createGain();
-    bassMidOut.gain.value = 0.56;
+    bassMidOut.gain.value = 0.54;
     bassShaper.connect(bassMidOut);
     bassMidOut.connect(bassBus);
     this.bassDriveShaper = bassShaper;
 
-    // 4) Rock Drum Kit Bus + Plate/Gated Snare Reverb Send
+    // 4) Breakbeat Heavy Drum Kit Bus + Crisp Short Snare Reverb Send
     const drumBus = ctx.createGain();
-    drumBus.gain.value = 0.95;
+    drumBus.gain.value = 0.98;
     drumBus.connect(masterGain);
     this.drumBus = drumBus;
 
     const revSend = ctx.createGain();
-    revSend.gain.value = 0.34;
+    revSend.gain.value = 0.28;
     if (typeof ctx.createConvolver === 'function') {
       try {
         const convolver = ctx.createConvolver();
-        convolver.buffer = createRockReverbImpulse(ctx, 0.34, 3.1);
+        convolver.buffer = createTightBreakReverb(ctx, 0.21, 3.8);
         const revHp = ctx.createBiquadFilter();
         revHp.type = 'highpass';
-        revHp.frequency.value = 380;
+        revHp.frequency.value = 460;
         const revLp = ctx.createBiquadFilter();
         revLp.type = 'lowpass';
-        revLp.frequency.value = 4600;
+        revLp.frequency.value = 4400;
         revSend.connect(convolver);
         convolver.connect(revHp);
         revHp.connect(revLp);
@@ -1103,9 +1189,23 @@ export class AudioSystem {
     }
     this.drumReverbSend = revSend;
 
-    // 5) Synthwave Arpeggio & Symphonic Pad Bus
+    // 5) Dramatic Low-Volume Orchestral Synth Strings Bus (lush epic tension pad)
+    const stringsBus = ctx.createGain();
+    stringsBus.gain.value = 0.34;
+    const stringsHp = ctx.createBiquadFilter();
+    stringsHp.type = 'highpass';
+    stringsHp.frequency.value = 180;
+    const stringsLp = ctx.createBiquadFilter();
+    stringsLp.type = 'lowpass';
+    stringsLp.frequency.value = 1850;
+    stringsBus.connect(stringsHp);
+    stringsHp.connect(stringsLp);
+    stringsLp.connect(masterGain);
+    this.stringsBus = stringsBus;
+
+    // 6) Industrial Synth Pulse / Arp Bus (warm lowpass-filtered sawtooth)
     const synthBus = ctx.createGain();
-    synthBus.gain.value = 0.54;
+    synthBus.gain.value = 0.38;
     synthBus.connect(masterGain);
     this.synthBus = synthBus;
   }
@@ -1115,8 +1215,8 @@ export class AudioSystem {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
-        // 1.2s white noise buffer for snare reverb tails, open hi-hats, crash cymbals & SFX
-        const len = Math.floor(this.ctx.sampleRate * 1.2);
+        // 1.4s white noise buffer for breakbeat snare, hi-hats, crash cymbals & layered SFX
+        const len = Math.floor(this.ctx.sampleRate * 1.4);
         this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
         const data = this.noiseBuffer.getChannelData(0);
         for (let i = 0; i < len; i++) {
@@ -1275,17 +1375,22 @@ export class AudioSystem {
     }
   }
 
+  private getSfxDest(): AudioNode | null {
+    if (!this.ctx) return null;
+    return this.sfxMasterGain ?? this.ctx.destination;
+  }
+
   playTone(
     freq: number,
     endFreq: number,
     duration: number,
-    type: OscillatorType = 'square',
+    type: OscillatorType = 'triangle',
     vol = 0.08,
     timeOffset = 0,
     channel: AudioChannel = 'sfx'
   ): void {
     if (this.muted || !this.ctx) return;
-    const chVol = channel === 'bgm' ? this.bgmVolume : this.sfxVolume;
+    const chVol = channel === 'bgm' ? this.bgmVolume : 1.0;
     const scaledVol = vol * chVol;
     if (scaledVol <= 0.0005) return;
 
@@ -1293,52 +1398,60 @@ export class AudioSystem {
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.setValueAtTime(Math.max(20, freq), now);
     if (endFreq !== freq) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
     }
     gain.gain.setValueAtTime(scaledVol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    const dest = channel === 'sfx' ? this.getSfxDest() : this.ctx.destination;
+    if (!dest) return;
+    gain.connect(dest);
     osc.start(now);
-    osc.stop(now + duration);
+    osc.stop(now + duration + 0.005);
   }
 
   playNoise(
     duration: number,
     vol = 0.08,
-    highpass = 1000,
-    channel: AudioChannel = 'sfx'
+    cutoff = 1000,
+    channel: AudioChannel = 'sfx',
+    filterType: BiquadFilterType = 'highpass',
+    timeOffset = 0
   ): void {
     if (this.muted || !this.ctx || !this.noiseBuffer) return;
-    const chVol = channel === 'bgm' ? this.bgmVolume : this.sfxVolume;
+    const chVol = channel === 'bgm' ? this.bgmVolume : 1.0;
     const scaledVol = vol * chVol;
     if (scaledVol <= 0.0005) return;
 
-    const now = this.ctx.currentTime;
+    const now = this.ctx.currentTime + timeOffset;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = highpass;
+    filter.type = filterType;
+    filter.frequency.value = cutoff;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(scaledVol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    const dest = channel === 'sfx' ? this.getSfxDest() : this.ctx.destination;
+    if (!dest) return;
+    gain.connect(dest);
     src.start(now);
-    src.stop(now + duration);
+    src.stop(now + duration + 0.005);
   }
 
   // ==========================================================================
-  // Realistic Arcade Rock & Synthwave Instrument Synthesizers
+  // Industrial Electronic Rock × Breakbeat Instrument Synthesizers
+  // (Zero harsh square oscillators — pure sawtooth/triangle + WaveShaper + LP)
   // ==========================================================================
 
   /**
-   * Distorted Electric Guitar Power Chord (Root + Perfect 5th + Octave)
-   * Fed simultaneously into the WaveShaperNode amp rig for authentic intermodulation crunch.
+   * Palm-Muted Electric Guitar Chug & Power Chord (Root + Perfect 5th).
+   * Uses sawtooth oscillators driven into WaveShaper distortion, shaped by a tight
+   * Lowpass 750Hz filter with short Decay envelope for authentic industrial palm-mute chugs.
    */
   private triggerPowerChord(
     time: number,
@@ -1351,78 +1464,91 @@ export class AudioSystem {
     if (!ctx || !this.rhythmInput) return;
 
     const rootFreq = midiToFreq(rootMidi);
-    const fifthFreq = rootFreq * 1.498307; // Perfect 5th
-    const octaveFreq = rootFreq * 2.0;
+    const fifthFreq = rootFreq * 1.498307; // Exact equal-tempered Perfect 5th
 
-    const dur = palmMute ? Math.min(0.11, Math.max(0.065, durationSec * 0.72)) : Math.max(0.14, durationSec);
+    // Short tight decay envelope for palm-muted chug; controlled sustain for open accents
+    const dur = palmMute
+      ? Math.min(0.105, Math.max(0.062, durationSec * 0.68))
+      : Math.max(0.13, Math.min(0.28, durationSec * 0.9));
 
-    const chordFilter = ctx.createBiquadFilter();
-    chordFilter.type = 'lowpass';
+    // Per-voice pre-amp & post-chug Lowpass 750Hz resonant envelope
+    const voiceShaper = ctx.createWaveShaper();
+    voiceShaper.curve = this.isOverdriveActive() ? this.metalCurve : this.industrialCurve;
+
+    const chugFilter = ctx.createBiquadFilter();
+    chugFilter.type = 'lowpass';
     if (palmMute) {
-      chordFilter.frequency.setValueAtTime(2200, time);
-      chordFilter.frequency.exponentialRampToValueAtTime(480, time + dur);
-      chordFilter.Q.value = 1.8;
+      // Tight industrial palm-mute chug anchored at 750Hz Lowpass with rapid percussive decay
+      chugFilter.frequency.setValueAtTime(1180, time);
+      chugFilter.frequency.exponentialRampToValueAtTime(750, time + 0.022);
+      chugFilter.frequency.exponentialRampToValueAtTime(420, time + dur);
+      chugFilter.Q.value = 1.65;
     } else {
-      chordFilter.frequency.setValueAtTime(3800, time);
-      chordFilter.frequency.exponentialRampToValueAtTime(2150, time + dur);
-      chordFilter.Q.value = 0.85;
+      // Open accented power chord: fuller midrange bite without harsh fizz
+      chugFilter.frequency.setValueAtTime(2150, time);
+      chugFilter.frequency.exponentialRampToValueAtTime(980, time + dur);
+      chugFilter.Q.value = 0.95;
     }
 
     const env = ctx.createGain();
-    const peak = (palmMute ? 0.56 : 0.44) * velocity;
+    const peak = (palmMute ? 0.58 : 0.48) * velocity;
     env.gain.setValueAtTime(0.0008, time);
-    env.gain.linearRampToValueAtTime(peak, time + 0.005);
+    env.gain.linearRampToValueAtTime(peak, time + 0.004);
     if (palmMute) {
       env.gain.exponentialRampToValueAtTime(0.001, time + dur);
     } else {
-      env.gain.setValueAtTime(peak * 0.84, time + Math.min(0.04, dur * 0.35));
-      env.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.03);
+      env.gain.setValueAtTime(peak * 0.82, time + Math.min(0.035, dur * 0.35));
+      env.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.025);
     }
 
-    chordFilter.connect(env);
+    voiceShaper.connect(chugFilter);
+    chugFilter.connect(env);
     env.connect(this.rhythmInput);
 
-    const voices: Array<{ freq: number; type: OscillatorType; detune: number; gain: number }> = [
-      { freq: rootFreq, type: 'sawtooth', detune: -5, gain: 0.62 },
-      { freq: fifthFreq, type: 'sawtooth', detune: 4, gain: 0.52 },
-      { freq: octaveFreq, type: palmMute ? 'triangle' : 'sawtooth', detune: 6, gain: palmMute ? 0.2 : 0.32 },
+    // Pure sawtooth Power Chord (Root + Perfect 5th + subtle detuned double-tracked sawtooth)
+    const voices: Array<{ freq: number; detune: number; gain: number }> = [
+      { freq: rootFreq, detune: -5, gain: 0.58 },
+      { freq: rootFreq, detune: 5, gain: 0.38 },
+      { freq: fifthFreq, detune: 4, gain: 0.52 },
     ];
 
-    const stopAt = time + dur + 0.04;
+    const stopAt = time + dur + 0.035;
     for (const v of voices) {
       const osc = ctx.createOscillator();
       const vGain = ctx.createGain();
-      osc.type = v.type;
+      osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(v.freq, time);
       osc.detune.setValueAtTime(v.detune, time);
       vGain.gain.value = v.gain;
       osc.connect(vGain);
-      vGain.connect(chordFilter);
+      vGain.connect(voiceShaper);
       osc.start(time);
       osc.stop(stopAt);
     }
 
-    // Subtle plectrum pick-attack transient
+    // Crisp muted pick-scrape transient
     if (this.noiseBuffer) {
       const pick = ctx.createBufferSource();
       pick.buffer = this.noiseBuffer;
       const pickBp = ctx.createBiquadFilter();
       pickBp.type = 'bandpass';
-      pickBp.frequency.value = palmMute ? 1900 : 2800;
-      pickBp.Q.value = 1.4;
+      pickBp.frequency.value = palmMute ? 1350 : 2100;
+      pickBp.Q.value = 1.6;
       const pickGain = ctx.createGain();
-      pickGain.gain.setValueAtTime(0.22 * velocity, time);
-      pickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.011);
+      pickGain.gain.setValueAtTime(0.18 * velocity, time);
+      pickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.01);
       pick.connect(pickBp);
       pickBp.connect(pickGain);
       pickGain.connect(this.rhythmInput);
       pick.start(time);
-      pick.stop(time + 0.014);
+      pick.stop(time + 0.013);
     }
   }
 
   /**
-   * High-Register Distorted Electric Guitar Solo with Hammer-On Slide & Delayed Vibrato.
+   * High-Register Distorted Electric Guitar Lead Solo (Boss Battle / FEVER).
+   * Dual detuned sawtooth + warm triangle harmonic core (zero harsh square waves)
+   * with expressive hammer-on slide and delayed vibrato.
    */
   private triggerGuitarSolo(
     time: number,
@@ -1441,50 +1567,56 @@ export class AudioSystem {
     const peak = 0.42 * velocity;
     env.gain.setValueAtTime(0.0008, time);
     env.gain.linearRampToValueAtTime(peak, time + 0.008);
-    env.gain.setValueAtTime(peak * 0.86, time + Math.min(0.05, dur * 0.4));
+    env.gain.setValueAtTime(peak * 0.85, time + Math.min(0.05, dur * 0.4));
     env.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.045);
 
     const toneFilter = ctx.createBiquadFilter();
     toneFilter.type = 'lowpass';
-    toneFilter.frequency.setValueAtTime(5200, time);
-    toneFilter.frequency.exponentialRampToValueAtTime(2900, time + dur);
+    toneFilter.frequency.setValueAtTime(4400, time);
+    toneFilter.frequency.exponentialRampToValueAtTime(2550, time + dur);
 
     toneFilter.connect(env);
     env.connect(this.soloInput);
 
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
+    const osc3 = ctx.createOscillator();
     const g1 = ctx.createGain();
     const g2 = ctx.createGain();
+    const g3 = ctx.createGain();
 
     osc1.type = 'sawtooth';
-    osc2.type = 'square';
-    g1.gain.value = 0.68;
-    g2.gain.value = 0.28;
+    osc2.type = 'sawtooth';
+    osc3.type = 'triangle';
+    g1.gain.value = 0.56;
+    g2.gain.value = 0.34;
+    g3.gain.value = 0.28;
 
-    const startFreq = options.slideFrom !== undefined ? midiToFreq(options.slideFrom) : targetFreq * 0.992;
+    const startFreq =
+      options.slideFrom !== undefined ? midiToFreq(options.slideFrom) : targetFreq * 0.992;
     const slideDur = options.slideFrom !== undefined ? Math.min(0.045, dur * 0.35) : 0.012;
 
     osc1.frequency.setValueAtTime(startFreq, time);
     osc1.frequency.exponentialRampToValueAtTime(targetFreq, time + slideDur);
     osc2.frequency.setValueAtTime(startFreq, time);
     osc2.frequency.exponentialRampToValueAtTime(targetFreq, time + slideDur);
+    osc3.frequency.setValueAtTime(startFreq * 0.5, time);
+    osc3.frequency.exponentialRampToValueAtTime(targetFreq * 0.5, time + slideDur);
 
-    osc1.detune.setValueAtTime(-4, time);
-    osc2.detune.setValueAtTime(5, time);
+    osc1.detune.setValueAtTime(-5, time);
+    osc2.detune.setValueAtTime(6, time);
 
     const stopAt = time + dur + 0.055;
 
-    // Singing lead vibrato on sustained solo notes
     if (options.vibrato && dur >= 0.16) {
       const lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
       lfo.type = 'sine';
-      lfo.frequency.value = 5.9;
+      lfo.frequency.value = 5.8;
       const vibDelay = Math.min(0.08, dur * 0.3);
       lfoGain.gain.setValueAtTime(0, time);
       lfoGain.gain.setValueAtTime(0, time + vibDelay);
-      lfoGain.gain.linearRampToValueAtTime(24, time + vibDelay + 0.08);
+      lfoGain.gain.linearRampToValueAtTime(22, time + vibDelay + 0.08);
       lfo.connect(lfoGain);
       lfoGain.connect(osc1.detune);
       lfoGain.connect(osc2.detune);
@@ -1494,23 +1626,27 @@ export class AudioSystem {
 
     osc1.connect(g1);
     osc2.connect(g2);
+    osc3.connect(g3);
     g1.connect(toneFilter);
     g2.connect(toneFilter);
+    g3.connect(toneFilter);
 
     osc1.start(time);
     osc2.start(time);
+    osc3.start(time);
     osc1.stop(stopAt);
     osc2.stop(stopAt);
+    osc3.stop(stopAt);
   }
 
   /**
-   * Heavy Punchy Rock & Synthwave Bassline (Clean Sub Layer + Overdriven Picked Mid-Bass).
+   * Industrial Heavy Bassline (Clean Sub-Weight + Driven Sawtooth Growl).
    */
-  private triggerRockBass(
+  private triggerIndustrialBass(
     time: number,
     midi: number,
     durationSec: number,
-    style: 'rock' | 'synth',
+    style: 'industrial' | 'synth',
     accent: boolean
   ): void {
     const ctx = this.ctx;
@@ -1518,7 +1654,7 @@ export class AudioSystem {
 
     const freq = midiToFreq(midi);
     const dur = Math.max(0.06, durationSec);
-    const vel = accent ? 1.0 : 0.78;
+    const vel = accent ? 1.0 : 0.76;
 
     // Layer 1: Tight Sub-Bass weight
     const subOsc = ctx.createOscillator();
@@ -1526,28 +1662,28 @@ export class AudioSystem {
     subOsc.type = freq < 62 ? 'sine' : 'triangle';
     subOsc.frequency.setValueAtTime(freq, time);
     subGain.gain.setValueAtTime(0.001, time);
-    subGain.gain.linearRampToValueAtTime(0.46 * vel, time + 0.005);
+    subGain.gain.linearRampToValueAtTime(0.48 * vel, time + 0.005);
     subGain.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.02);
     subOsc.connect(subGain);
     subGain.connect(this.bassBus);
     subOsc.start(time);
     subOsc.stop(time + dur + 0.025);
 
-    // Layer 2: Picked / Synth Resonant Mid-Bass Growl through Bass Amp Drive
+    // Layer 2: Gritty Industrial Mid-Bass Growl through Bass Drive
     const midOsc = ctx.createOscillator();
     const midFilter = ctx.createBiquadFilter();
     const midGain = ctx.createGain();
     midOsc.type = 'sawtooth';
     midOsc.frequency.setValueAtTime(freq, time);
     midFilter.type = 'lowpass';
-    midFilter.Q.value = style === 'synth' ? 3.4 : 1.7;
-    const filterStart = style === 'synth' ? (accent ? 2300 : 1450) : accent ? 1350 : 880;
-    const filterEnd = style === 'synth' ? 240 : 210;
+    midFilter.Q.value = style === 'synth' ? 3.0 : 1.8;
+    const filterStart = style === 'synth' ? (accent ? 1900 : 1200) : accent ? 1180 : 760;
+    const filterEnd = 200;
     midFilter.frequency.setValueAtTime(filterStart, time);
     midFilter.frequency.exponentialRampToValueAtTime(filterEnd, time + dur);
 
     midGain.gain.setValueAtTime(0.001, time);
-    midGain.gain.linearRampToValueAtTime((style === 'synth' ? 0.34 : 0.3) * vel, time + 0.004);
+    midGain.gain.linearRampToValueAtTime((style === 'synth' ? 0.34 : 0.31) * vel, time + 0.004);
     midGain.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.015);
 
     midOsc.connect(midFilter);
@@ -1558,143 +1694,148 @@ export class AudioSystem {
   }
 
   /**
-   * Punchy Rock Kick Drum with Beater Click (supports crisp 16th-note double-bass pedal).
+   * Breakbeat Sub-Heavy Kick Drum (emphasizing Beat 1 and Beat 2.5 punch).
    */
-  private triggerRockKick(time: number, velocity = 1.0, doublePedal = false): void {
+  private triggerBreakKick(time: number, velocity = 1.0, tight = false): void {
     const ctx = this.ctx;
     if (!ctx || !this.drumBus) return;
 
-    const decay = doublePedal ? 0.095 : 0.14;
+    const decay = tight ? 0.105 : 0.165;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(doublePedal ? 170 : 155, time);
-    osc.frequency.exponentialRampToValueAtTime(48, time + 0.038);
-    osc.frequency.exponentialRampToValueAtTime(32, time + decay);
+    osc.frequency.setValueAtTime(tight ? 165 : 158, time);
+    osc.frequency.exponentialRampToValueAtTime(52, time + 0.036);
+    osc.frequency.exponentialRampToValueAtTime(30, time + decay);
 
     gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.72 * velocity, time + 0.003);
+    gain.gain.linearRampToValueAtTime(0.78 * velocity, time + 0.003);
     gain.gain.exponentialRampToValueAtTime(0.001, time + decay);
 
     osc.connect(gain);
     gain.connect(this.drumBus);
     osc.start(time);
-    osc.stop(time + decay + 0.01);
+    osc.stop(time + decay + 0.012);
 
-    // Metal / Rock beater click transient so double-kick cuts cleanly through distorted guitars
+    // Industrial beater punch transient
     const clickOsc = ctx.createOscillator();
     const clickGain = ctx.createGain();
     clickOsc.type = 'triangle';
-    clickOsc.frequency.setValueAtTime(520, time);
-    clickOsc.frequency.exponentialRampToValueAtTime(95, time + 0.016);
+    clickOsc.frequency.setValueAtTime(480, time);
+    clickOsc.frequency.exponentialRampToValueAtTime(88, time + 0.017);
     clickGain.gain.setValueAtTime(0.24 * velocity, time);
-    clickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.018);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.019);
     clickOsc.connect(clickGain);
     clickGain.connect(this.drumBus);
     clickOsc.start(time);
-    clickOsc.stop(time + 0.02);
+    clickOsc.stop(time + 0.022);
 
     if (this.noiseBuffer) {
       const n = ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = 3400;
-      bp.Q.value = 1.6;
+      bp.frequency.value = 2800;
+      bp.Q.value = 1.5;
       const ng = ctx.createGain();
-      ng.gain.setValueAtTime(0.18 * velocity, time);
+      ng.gain.setValueAtTime(0.16 * velocity, time);
       ng.gain.exponentialRampToValueAtTime(0.001, time + 0.012);
       n.connect(bp);
       bp.connect(ng);
       ng.connect(this.drumBus);
       n.start(time);
-      n.stop(time + 0.014);
+      n.stop(time + 0.015);
     }
   }
 
   /**
-   * Punchy Arcade Rock Snare with Shell Crack + Snare Wire Snap + Gated Noise Reverb Tail.
+   * Crisp Breakbeat Snare on Beats 2 & 4 with punchy shell crack + short gated plate reverb.
    */
-  private triggerRockSnare(time: number, velocity = 1.0): void {
+  private triggerBreakSnare(time: number, velocity = 1.0, ghost = false): void {
     const ctx = this.ctx;
     if (!ctx || !this.drumBus || !this.noiseBuffer) return;
 
-    // 1. Snare shell body crack
+    const shellDur = ghost ? 0.055 : 0.095;
+    const wireDur = ghost ? 0.075 : 0.135;
+
+    // 1. Snare shell crack
     const bodyOsc = ctx.createOscillator();
     const bodyGain = ctx.createGain();
     bodyOsc.type = 'triangle';
-    bodyOsc.frequency.setValueAtTime(235, time);
-    bodyOsc.frequency.exponentialRampToValueAtTime(122, time + 0.075);
-    bodyGain.gain.setValueAtTime(0.38 * velocity, time);
-    bodyGain.gain.exponentialRampToValueAtTime(0.001, time + 0.095);
+    bodyOsc.frequency.setValueAtTime(ghost ? 265 : 242, time);
+    bodyOsc.frequency.exponentialRampToValueAtTime(128, time + shellDur * 0.8);
+    bodyGain.gain.setValueAtTime((ghost ? 0.22 : 0.42) * velocity, time);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, time + shellDur);
     bodyOsc.connect(bodyGain);
     bodyGain.connect(this.drumBus);
     bodyOsc.start(time);
-    bodyOsc.stop(time + 0.1);
+    bodyOsc.stop(time + shellDur + 0.01);
 
-    // 2. Crisp snare wire snap
+    // 2. Crisp snare wire snap + short reverb send
     const snapSrc = ctx.createBufferSource();
     snapSrc.buffer = this.noiseBuffer;
     const snapHp = ctx.createBiquadFilter();
     snapHp.type = 'highpass';
-    snapHp.frequency.value = 1350;
+    snapHp.frequency.value = ghost ? 1850 : 1450;
     const snapPeak = ctx.createBiquadFilter();
     snapPeak.type = 'peaking';
-    snapPeak.frequency.value = 2900;
-    snapPeak.gain.value = 4.5;
+    snapPeak.frequency.value = 3100;
+    snapPeak.gain.value = 5.0;
     const snapGain = ctx.createGain();
-    snapGain.gain.setValueAtTime(0.46 * velocity, time);
-    snapGain.gain.exponentialRampToValueAtTime(0.001, time + 0.145);
+    snapGain.gain.setValueAtTime((ghost ? 0.24 : 0.48) * velocity, time);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, time + wireDur);
 
     snapSrc.connect(snapHp);
     snapHp.connect(snapPeak);
     snapPeak.connect(snapGain);
     snapGain.connect(this.drumBus);
-    if (this.drumReverbSend) {
+    if (!ghost && this.drumReverbSend) {
       snapGain.connect(this.drumReverbSend);
     }
     snapSrc.start(time);
-    snapSrc.stop(time + 0.155);
+    snapSrc.stop(time + wireDur + 0.012);
 
-    // 3. Classic 80s/90s Arcade Rock Gated Noise Reverb Tail (噪訊殘響)
-    const tailSrc = ctx.createBufferSource();
-    tailSrc.buffer = this.noiseBuffer;
-    const tailBp = ctx.createBiquadFilter();
-    tailBp.type = 'bandpass';
-    tailBp.frequency.value = 1750;
-    tailBp.Q.value = 0.7;
-    const tailGain = ctx.createGain();
-    tailGain.gain.setValueAtTime(0.001, time);
-    tailGain.gain.linearRampToValueAtTime(0.18 * velocity, time + 0.018);
-    tailGain.gain.exponentialRampToValueAtTime(0.001, time + 0.23);
-    tailSrc.connect(tailBp);
-    tailBp.connect(tailGain);
-    tailGain.connect(this.drumBus);
-    tailSrc.start(time);
-    tailSrc.stop(time + 0.24);
+    // 3. Tight short industrial room tail on main Beat 2 & 4 hits
+    if (!ghost) {
+      const tailSrc = ctx.createBufferSource();
+      tailSrc.buffer = this.noiseBuffer;
+      const tailBp = ctx.createBiquadFilter();
+      tailBp.type = 'bandpass';
+      tailBp.frequency.value = 1850;
+      tailBp.Q.value = 0.85;
+      const tailGain = ctx.createGain();
+      tailGain.gain.setValueAtTime(0.001, time);
+      tailGain.gain.linearRampToValueAtTime(0.15 * velocity, time + 0.014);
+      tailGain.gain.exponentialRampToValueAtTime(0.001, time + 0.175);
+      tailSrc.connect(tailBp);
+      tailBp.connect(tailGain);
+      tailGain.connect(this.drumBus);
+      tailSrc.start(time);
+      tailSrc.stop(time + 0.185);
+    }
   }
 
   /**
-   * Rapid 16th-note Hi-hat (Closed & Open) with Metallic Shimmer.
+   * Dynamic 16th-note Hi-hat with strong/weak groove velocity and crisp metallic shimmer.
    */
-  private triggerRockHiHat(time: number, velocity = 0.7, open = false): void {
+  private triggerBreakHiHat(time: number, velocity = 0.7, open = false): void {
     const ctx = this.ctx;
     if (!ctx || !this.drumBus || !this.noiseBuffer) return;
 
-    const dur = open ? 0.19 : 0.036;
+    const dur = open ? 0.16 : 0.034;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = open ? 6800 : 8200;
+    hp.frequency.value = open ? 7000 : 8400;
     const shimmer = ctx.createBiquadFilter();
     shimmer.type = 'peaking';
-    shimmer.frequency.value = 10400;
-    shimmer.Q.value = 1.6;
-    shimmer.gain.value = 5.0;
+    shimmer.frequency.value = 10600;
+    shimmer.Q.value = 1.5;
+    shimmer.gain.value = 4.5;
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime((open ? 0.21 : 0.17) * velocity, time);
+    gain.gain.setValueAtTime((open ? 0.2 : 0.16) * velocity, time);
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
     src.connect(hp);
@@ -1706,24 +1847,24 @@ export class AudioSystem {
   }
 
   /**
-   * Explosive Rock Crash Cymbal for Phrase Downbeats, Boss Intros & Overdrive Transitions.
+   * Industrial Crash Cymbal for 4-bar phrase entrances, Boss intros & FEVER ignition.
    */
-  private triggerRockCrash(time: number, velocity = 0.85): void {
+  private triggerBreakCrash(time: number, velocity = 0.85): void {
     const ctx = this.ctx;
     if (!ctx || !this.drumBus || !this.noiseBuffer) return;
 
-    const dur = 0.68;
+    const dur = 0.62;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 4600;
+    hp.frequency.value = 4800;
     const peak = ctx.createBiquadFilter();
     peak.type = 'peaking';
     peak.frequency.value = 8200;
-    peak.gain.value = 4.0;
+    peak.gain.value = 3.8;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.28 * velocity, time);
+    gain.gain.setValueAtTime(0.26 * velocity, time);
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
     src.connect(hp);
@@ -1738,19 +1879,19 @@ export class AudioSystem {
   }
 
   /**
-   * Rock Rack/Floor Tom for Energetic End-of-Bar Drum Fills.
+   * Industrial Drum Fill Tom for phrase turnarounds.
    */
-  private triggerRockTom(time: number, freq: number, velocity = 0.85): void {
+  private triggerBreakTom(time: number, freq: number, velocity = 0.85): void {
     const ctx = this.ctx;
     if (!ctx || !this.drumBus) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq * 1.4, time);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.72, time + 0.13);
-    gain.gain.setValueAtTime(0.38 * velocity, time);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.15);
+    osc.frequency.setValueAtTime(freq * 1.38, time);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.7, time + 0.12);
+    gain.gain.setValueAtTime(0.36 * velocity, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.14);
 
     osc.connect(gain);
     gain.connect(this.drumBus);
@@ -1758,18 +1899,78 @@ export class AudioSystem {
       gain.connect(this.drumReverbSend);
     }
     osc.start(time);
-    osc.stop(time + 0.16);
+    osc.stop(time + 0.15);
   }
 
   /**
-   * Cyberpunk & Cosmic Synthwave Resonant 16th-Note Arpeggio Pluck.
+   * Dramatic Low-Volume Orchestral Synth Strings Pad (4-bar epic tension bed).
+   * Layered detuned sawtooth + warm triangle string voices with slow bow swell.
    */
-  private triggerSynthArp(time: number, midi: number, durationSec: number, velocity = 0.7): void {
+  private triggerDramaticStrings(
+    time: number,
+    midiNotes: readonly number[],
+    durationSec: number,
+    velocity = 0.7
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.stringsBus) return;
+
+    const dur = Math.max(0.5, durationSec);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(720, time);
+    filter.frequency.linearRampToValueAtTime(1680, time + Math.min(0.45, dur * 0.35));
+    filter.frequency.exponentialRampToValueAtTime(860, time + dur);
+    filter.Q.value = 0.9;
+
+    const env = ctx.createGain();
+    const peak = 0.115 * velocity;
+    const attack = Math.min(0.28, dur * 0.22);
+    env.gain.setValueAtTime(0.001, time);
+    env.gain.linearRampToValueAtTime(peak, time + attack);
+    env.gain.setValueAtTime(peak * 0.88, time + dur * 0.78);
+    env.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.16);
+
+    filter.connect(env);
+    env.connect(this.stringsBus);
+
+    const stopAt = time + dur + 0.18;
+    for (let i = 0; i < midiNotes.length; i++) {
+      const freq = midiToFreq(midiNotes[i]);
+      // Dual gently detuned sawtooth string ensemble + warm triangle body
+      for (const [wave, det, gainScale] of [
+        ['sawtooth', -7, 0.42],
+        ['sawtooth', 7, 0.42],
+        ['triangle', 0, 0.36],
+      ] as const) {
+        const osc = ctx.createOscillator();
+        const vg = ctx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(freq, time);
+        osc.detune.setValueAtTime(det, time);
+        vg.gain.value = gainScale;
+        osc.connect(vg);
+        vg.connect(filter);
+        osc.start(time);
+        osc.stop(stopAt);
+      }
+    }
+  }
+
+  /**
+   * Subtle Industrial Electro 16th-Note Pulse Arp (warm lowpass-filtered sawtooth).
+   */
+  private triggerIndustrialArp(
+    time: number,
+    midi: number,
+    durationSec: number,
+    velocity = 0.65
+  ): void {
     const ctx = this.ctx;
     if (!ctx || !this.synthBus) return;
 
     const freq = midiToFreq(midi);
-    const dur = Math.max(0.06, durationSec);
+    const dur = Math.max(0.055, durationSec);
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
@@ -1777,63 +1978,23 @@ export class AudioSystem {
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(freq, time);
     filter.type = 'lowpass';
-    filter.Q.value = 3.2;
-    filter.frequency.setValueAtTime(3400, time);
-    filter.frequency.exponentialRampToValueAtTime(620, time + dur);
+    filter.Q.value = 2.6;
+    filter.frequency.setValueAtTime(2400, time);
+    filter.frequency.exponentialRampToValueAtTime(520, time + dur);
 
     gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.18 * velocity, time + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.02);
+    gain.gain.linearRampToValueAtTime(0.14 * velocity, time + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.015);
 
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(this.synthBus);
     osc.start(time);
-    osc.stop(time + dur + 0.025);
-  }
-
-  /**
-   * Epic Symphonic Brass / Cosmic Synthwave Swelling Pad Chord.
-   */
-  private triggerSymphonicPad(time: number, midiNotes: readonly number[], durationSec: number, velocity = 0.65): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.synthBus) return;
-
-    const dur = Math.max(0.35, durationSec);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(950, time);
-    filter.frequency.linearRampToValueAtTime(2450, time + Math.min(0.28, dur * 0.35));
-    filter.frequency.exponentialRampToValueAtTime(1100, time + dur);
-    filter.Q.value = 1.2;
-
-    const env = ctx.createGain();
-    const peak = 0.14 * velocity;
-    env.gain.setValueAtTime(0.001, time);
-    env.gain.linearRampToValueAtTime(peak, time + Math.min(0.12, dur * 0.25));
-    env.gain.setValueAtTime(peak * 0.85, time + dur * 0.72);
-    env.gain.exponentialRampToValueAtTime(0.001, time + dur + 0.08);
-
-    filter.connect(env);
-    env.connect(this.synthBus);
-
-    const stopAt = time + dur + 0.1;
-    for (let i = 0; i < midiNotes.length; i++) {
-      const freq = midiToFreq(midiNotes[i]);
-      for (const det of [-6, 6]) {
-        const osc = ctx.createOscillator();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, time);
-        osc.detune.setValueAtTime(det, time);
-        osc.connect(filter);
-        osc.start(time);
-        osc.stop(stopAt);
-      }
-    }
+    osc.stop(time + dur + 0.02);
   }
 
   // ==========================================================================
-  // Lookahead Step Sequencer (Sample-Accurate Timing + Instant Tempo/Key Shift)
+  // Lookahead Breakbeat Step Sequencer
   // ==========================================================================
 
   private scheduleSynthStep(step: number, time: number, stepDur: number): void {
@@ -1842,147 +2003,155 @@ export class AudioSystem {
     const stepInBar = step % 16;
     const shift = this.getSemitoneShift();
     const overdrive = this.isOverdriveActive();
+    const isBoss = this.bgmMode === 'boss' || track.id === 'boss_metal';
+    const pressure = overdrive || isBoss;
 
     // Instant hype crash when FEVER or Boss Berserk engages!
     if (this.pendingOverdriveCrash) {
       this.pendingOverdriveCrash = false;
-      this.triggerRockCrash(time, 0.98);
+      this.triggerBreakCrash(time, 0.98);
     }
 
-    // 1) Rhythm Electric Guitar (WaveShaper Power Chords + Palm-Muted Chugs)
+    // 1) Palm-Muted Electric Guitar Syncopated Chug Riff (Sawtooth + WaveShaper + 750Hz LP)
     const guitarRoot = track.guitarBarRoots[bar];
-    const rhythmHit = track.getRhythmHit(bar, stepInBar, guitarRoot, overdrive);
+    const rhythmHit = track.getRhythmHit(bar, stepInBar, guitarRoot, pressure);
     if (rhythmHit) {
       this.triggerPowerChord(
         time,
         rhythmHit.midi + shift,
         rhythmHit.len * stepDur,
         rhythmHit.palmMute,
-        (rhythmHit.gain ?? 0.9) * (overdrive ? 1.08 : 1.0)
+        (rhythmHit.gain ?? 0.9) * (pressure ? 1.08 : 1.0)
       );
     }
 
-    // 2) Punchy Heavy Bassline
+    // 2) Heavy Industrial Bassline
     const bassRoot = track.barRoots[bar];
-    const bassNote = track.getBassNote(bar, stepInBar, bassRoot, overdrive);
+    const bassNote = track.getBassNote(bar, stepInBar, bassRoot, pressure);
     if (bassNote) {
-      this.triggerRockBass(
+      this.triggerIndustrialBass(
         time,
         bassNote.midi + shift,
         bassNote.len * stepDur,
         track.bassStyle,
-        bassNote.accent || overdrive
+        bassNote.accent || pressure
       );
     }
 
-    // 3) High-Register Distorted Guitar Solo
-    const soloNote = track.soloMap[step];
-    if (soloNote) {
-      this.triggerGuitarSolo(time, soloNote.midi + shift, soloNote.len * stepDur, {
-        slideFrom: soloNote.slideFrom !== undefined ? soloNote.slideFrom + shift : undefined,
-        vibrato: soloNote.vibrato,
-        gain: (soloNote.gain ?? 1.0) * (overdrive ? 1.08 : 1.0),
-      });
-    }
-
-    // 4) Optional Symphonic Brass/String Pad (on bar starts)
-    if (track.padChords && stepInBar === 0) {
-      const chord = track.padChords[bar];
-      if (chord) {
-        const transposed = chord.map((m) => m + shift);
-        this.triggerSymphonicPad(time, transposed, stepDur * 15.5, overdrive ? 0.78 : 0.65);
+    // 3) High-Register Distorted Electric Guitar Lead Solo (Engages during Boss Battle or FEVER!)
+    if (this.isLeadSoloActive()) {
+      const soloNote = track.soloMap[step];
+      if (soloNote) {
+        this.triggerGuitarSolo(time, soloNote.midi + shift, soloNote.len * stepDur, {
+          slideFrom: soloNote.slideFrom !== undefined ? soloNote.slideFrom + shift : undefined,
+          vibrato: soloNote.vibrato,
+          gain: (soloNote.gain ?? 1.0) * (overdrive ? 1.1 : 1.0),
+        });
       }
     }
 
-    // 5) Optional Cyberpunk / Cosmic Synthwave 16th-Note Arpeggio
+    // 4) Dramatic Low-Volume Orchestral Synth Strings Pad (swells across every 4-bar phrase!)
+    if (stepInBar === 0 && (bar === 0 || bar === 2 || bar === 4 || bar === 6)) {
+      const chord = track.stringChords[bar];
+      if (chord) {
+        const transposed = chord.map((m) => m + shift);
+        const isPhraseStart = bar === 0 || bar === 4;
+        // 2-bar lush overlapping swell, extra dramatic weight on every 4-bar phrase downbeat (bar 0 & 4)
+        this.triggerDramaticStrings(
+          time,
+          transposed,
+          stepDur * 31.5,
+          (isPhraseStart ? 0.92 : 0.72) * (pressure ? 1.12 : 1.0)
+        );
+      }
+    }
+
+    // 5) Optional Industrial Electro 16th-Note Pulse Arp (subtle texture under cyber/cosmic stages)
     if (track.arpChords) {
       const arpNotes = track.arpChords[bar];
       if (arpNotes && arpNotes.length > 0) {
         const arpPattern = [0, 1, 2, 3, 2, 1, 3, 2];
         const noteIdx = arpPattern[stepInBar % arpPattern.length] % arpNotes.length;
         const arpMidi = arpNotes[noteIdx] + shift;
-        const arpVel = stepInBar % 4 === 0 ? 0.82 : stepInBar % 2 === 0 ? 0.62 : 0.45;
-        this.triggerSynthArp(time, arpMidi, stepDur * 0.95, arpVel * (overdrive ? 1.1 : 1.0));
+        const arpVel = stepInBar % 4 === 0 ? 0.72 : stepInBar % 2 === 0 ? 0.52 : 0.36;
+        this.triggerIndustrialArp(time, arpMidi, stepDur * 0.92, arpVel * (pressure ? 1.1 : 0.9));
       }
     }
 
-    // 6) Rock Drum Kit (Double-Pedal Kick, Gated Reverb Snare, 16th Hi-Hat, Crashes & Tom Fills)
+    // 6) Breakbeat Heavy Drum Kit
+    //    - Beat 1 (step 0) & Beat 2.5 (step 6) heavy sub-bass Kick
+    //    - Beat 2 (step 4) & Beat 4 (step 12) crisp Snare with short reverb + ghost breakbeat taps
+    //    - Dynamic 16th-note Hi-hat groove
     const isPhraseEndFill = (bar === 3 || bar === 7) && stepInBar >= 12;
-    const isDoubleKickBar = overdrive || track.doubleKickBars.includes(bar);
 
-    // Crash cymbal on major downbeats (bar 0, bar 4, and bar 2/6 during boss or overdrive)
-    if (stepInBar === 0 && (bar === 0 || bar === 4 || ((track.id === 'boss_metal' || overdrive) && bar % 2 === 0))) {
-      this.triggerRockCrash(time, bar === 0 || bar === 4 ? 0.92 : 0.72);
+    if (stepInBar === 0 && (bar === 0 || bar === 4 || (pressure && bar % 2 === 0))) {
+      this.triggerBreakCrash(time, bar === 0 || bar === 4 ? 0.92 : 0.72);
     }
 
     if (isPhraseEndFill) {
-      // Energetic arcade rock tom + snare fill leading into the next 4-bar phrase
-      const fillToms = [210, 175, 145, 118];
+      // Punchy Breakbeat turnaround fill into next 4-bar phrase
+      const fillToms = [205, 172, 142, 114];
       const tomFreq = fillToms[stepInBar - 12];
-      this.triggerRockTom(time, tomFreq, 0.92);
+      this.triggerBreakTom(time, tomFreq, 0.9);
       if (stepInBar === 12 || stepInBar === 14) {
-        this.triggerRockSnare(time, 0.75);
+        this.triggerBreakSnare(time, 0.88, false);
       }
       if (stepInBar === 12 || stepInBar === 15) {
-        this.triggerRockKick(time, 0.9, true);
+        this.triggerBreakKick(time, 0.95, true);
       }
     } else {
-      // Kick drum with double-bass pedal 16th-note bursts
-      let kickHit = false;
-      let doublePedalKick = false;
-      if (track.id === 'boss_metal') {
-        // Relentless heavy metal double-kick pedal!
-        kickHit =
-          stepInBar === 0 ||
-          stepInBar === 1 ||
-          stepInBar === 2 ||
-          stepInBar === 6 ||
-          stepInBar === 7 ||
-          stepInBar === 8 ||
-          stepInBar === 9 ||
-          stepInBar === 10 ||
-          stepInBar === 14 ||
-          stepInBar === 15 ||
-          (overdrive && (stepInBar === 3 || stepInBar === 11));
-        doublePedalKick = true;
-      } else if (isDoubleKickBar) {
-        kickHit =
-          stepInBar === 0 ||
-          stepInBar === 1 ||
-          stepInBar === 6 ||
-          stepInBar === 8 ||
-          stepInBar === 9 ||
-          stepInBar === 10 ||
-          stepInBar === 14 ||
-          (overdrive && stepInBar === 15);
-        doublePedalKick = stepInBar === 1 || stepInBar === 9 || stepInBar === 15;
-      } else if (track.hiHatStyle === 'cyber16') {
-        kickHit = stepInBar === 0 || stepInBar === 4 || stepInBar === 6 || stepInBar === 8 || stepInBar === 10 || stepInBar === 14;
-      } else {
-        kickHit = stepInBar === 0 || stepInBar === 6 || stepInBar === 8 || stepInBar === 10 || (bar % 2 === 1 && stepInBar === 14);
-      }
-      if (kickHit) {
-        this.triggerRockKick(time, stepInBar === 0 || stepInBar === 8 ? 1.0 : 0.84, doublePedalKick);
+      // Core Breakbeat Kick: strong Beat 1 (step 0) + signature Beat 2.5 (step 6)!
+      let kickVel = 0;
+      let tightKick = false;
+
+      if (stepInBar === 0) {
+        kickVel = 1.05; // Beat 1 anchor
+      } else if (stepInBar === 6) {
+        kickVel = 1.0; // Beat 2.5 signature breakbeat syncopation!
+      } else if (stepInBar === 10 && (bar % 2 === 0 || pressure)) {
+        kickVel = 0.88; // Beat 3.5 breakbeat bounce
+        tightKick = true;
+      } else if (stepInBar === 14 && (bar % 2 === 1 || pressure)) {
+        kickVel = 0.84; // Pickup kick before next bar
+        tightKick = true;
+      } else if (pressure && (stepInBar === 3 || stepInBar === 8 || stepInBar === 15)) {
+        // Boss / FEVER rhythmic pressure kicks
+        kickVel = stepInBar === 8 ? 0.9 : 0.78;
+        tightKick = true;
+      } else if (track.breakbeatStyle === 'boss_assault' && (stepInBar === 1 || stepInBar === 9)) {
+        kickVel = 0.82;
+        tightKick = true;
       }
 
-      // Snare backbeat on 4 & 12 (with occasional ghost/pickup snare on 15 in metal/overdrive)
+      if (kickVel > 0) {
+        this.triggerBreakKick(time, kickVel, tightKick);
+      }
+
+      // Snare on Beat 2 (step 4) & Beat 4 (step 12) + authentic breakbeat ghost notes
       if (stepInBar === 4 || stepInBar === 12) {
-        this.triggerRockSnare(time, 1.0);
-      } else if ((track.id === 'boss_metal' || overdrive) && bar % 2 === 1 && stepInBar === 15) {
-        this.triggerRockSnare(time, 0.52);
+        this.triggerBreakSnare(time, 1.02, false);
+      } else if (stepInBar === 7 || stepInBar === 9) {
+        // Classic breakbeat syncopated ghost snare taps
+        if (bar % 2 === 1 || pressure) {
+          this.triggerBreakSnare(time, 0.42, true);
+        }
+      } else if (stepInBar === 15 && (bar % 2 === 1 || pressure)) {
+        this.triggerBreakSnare(time, 0.56, true);
       }
 
-      // 16th-note rapid-fire Hi-hat连擊 with dynamic accents & open hi-hat lifts
-      const openHat = stepInBar === 14 || (track.hiHatStyle === 'cyber16' && stepInBar === 6);
-      const hatVel =
-        stepInBar % 4 === 0
-          ? 0.92
-          : stepInBar % 2 === 0
-            ? 0.68
-            : overdrive || track.hiHatStyle === 'metal16'
-              ? 0.56
-              : 0.42;
-      this.triggerRockHiHat(time, hatVel, openHat);
+      // Dynamic 16th-Note Hi-hat Pattern (clear strong/weak groove velocity)
+      const openHat =
+        stepInBar === 14 ||
+        (stepInBar === 6 && track.breakbeatStyle === 'cyber_break' && bar % 2 === 1);
+      const hatAccentMap = [
+        0.92, 0.34, 0.72, 0.38,
+        0.86, 0.32, 0.82, 0.42,
+        0.9, 0.34, 0.76, 0.4,
+        0.88, 0.36, 0.94, 0.46,
+      ];
+      const baseHatVel = hatAccentMap[stepInBar];
+      const hatVel = pressure ? Math.min(1.0, baseHatVel * 1.12) : baseHatVel;
+      this.triggerBreakHiHat(time, hatVel, openHat);
     }
   }
 
@@ -2010,7 +2179,6 @@ export class AudioSystem {
     this.synthTimer = window.setInterval(() => {
       if (!this.ctx || !this.bgmActive) return;
       if (this.muted || this.bgmPaused || !isActive() || this.bgmVolume <= 0.001) {
-        // Keep clock aligned so unpausing/unmuting resumes smoothly without burst scheduling
         this.nextStepTime = this.ctx.currentTime + 0.03;
         return;
       }
@@ -2021,7 +2189,6 @@ export class AudioSystem {
       }
 
       const now = this.ctx.currentTime;
-      // Guard against browser tab background throttling causing huge catch-up bursts
       if (this.nextStepTime < now - 0.15) {
         this.nextStepTime = now + 0.02;
       }
@@ -2075,7 +2242,6 @@ export class AudioSystem {
       return;
     }
 
-    // 目標 MP3 不存在或尚未就緒：若另一軌 MP3 正在播放則做 0.8 秒淡出，並以合成音無縫接手
     if (other.audio && !other.audio.paused && other.gainFactor > 0) {
       this.startCrossfade(null, other, BOSS_CROSSFADE_MS);
     }
@@ -2123,35 +2289,310 @@ export class AudioSystem {
     this.notifyStateChange();
   }
 
-  shoot(): void { this.playTone(720, 240, 0.05, 'triangle', 0.03); }
-  laser(): void { this.playTone(1040, 680, 0.07, 'sine', 0.032); }
-  zap(): void { this.playTone(1320, 480, 0.07, 'sawtooth', 0.028); }
-  wave(): void { this.playTone(380, 760, 0.09, 'sine', 0.035); }
-  magma(): void { this.playTone(220, 90, 0.11, 'sawtooth', 0.045); }
-  missile(): void { this.playTone(320, 660, 0.09, 'sawtooth', 0.026); }
-  shieldBlock(): void { this.playTone(900, 1400, 0.05, 'sine', 0.045); }
-  laserWarn(): void { this.playTone(980, 1420, 0.18, 'sine', 0.065); }
+  // ==========================================================================
+  // Arcade-Grade Layered Combat SFX
+  // ==========================================================================
+
+  /** Heavy punchy Vulcan cannon fire: ballistic low-mid thump + crisp mechanical snap */
+  shoot(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastShootSfxAt < 0.038) return;
+    this.lastShootSfxAt = now;
+    // Low-mid ballistic body thump
+    this.playTone(230, 68, 0.062, 'triangle', 0.075);
+    // Crisp bolt snap
+    this.playTone(680, 210, 0.042, 'sawtooth', 0.028);
+    this.playNoise(0.028, 0.045, 2200, 'sfx', 'bandpass');
+  }
+
+  /** Deep plasma laser beam fire: punchy sub-ignition + focused harmonic zing */
+  laser(): void {
+    if (this.muted || !this.ctx) return;
+    this.playTone(260, 95, 0.075, 'triangle', 0.065);
+    this.playTone(1180, 560, 0.085, 'sawtooth', 0.034);
+    this.playTone(1640, 880, 0.065, 'sine', 0.032);
+  }
+
+  /** High-voltage chain lightning discharge: electric crackle + arc snap */
+  zap(): void {
+    if (this.muted || !this.ctx) return;
+    this.playTone(1580, 420, 0.075, 'sawtooth', 0.036);
+    this.playTone(290, 82, 0.06, 'triangle', 0.055);
+    this.playNoise(0.055, 0.065, 3400, 'sfx', 'bandpass');
+  }
+
+  /** Heavy crescent plasma wave cannon: low booming resonance + sweeping pulse */
+  wave(): void {
+    if (this.muted || !this.ctx) return;
+    this.playTone(185, 68, 0.12, 'sine', 0.085);
+    this.playTone(340, 740, 0.11, 'triangle', 0.055);
+    this.playNoise(0.08, 0.045, 1100, 'sfx', 'bandpass');
+  }
+
+  /** Volcanic magma mortar blast: deep ignition kick + thermal crackle */
+  magma(): void {
+    if (this.muted || !this.ctx) return;
+    this.playTone(175, 48, 0.135, 'sine', 0.11);
+    this.playTone(280, 92, 0.115, 'sawtooth', 0.055);
+    this.playNoise(0.09, 0.065, 720, 'sfx', 'lowpass');
+  }
+
+  /** Pressurized homing missile launch: thruster whoosh + sharp booster sweep */
+  missile(): void {
+    if (this.muted || !this.ctx) return;
+    this.playTone(290, 720, 0.095, 'triangle', 0.045);
+    this.playNoise(0.095, 0.052, 1900, 'sfx', 'bandpass');
+  }
+
+  /** Energy shield deflection shimmer */
+  shieldBlock(): void {
+    if (this.muted || !this.ctx) return;
+    this.playTone(860, 1480, 0.065, 'sine', 0.055);
+    this.playTone(1290, 1920, 0.05, 'triangle', 0.032, 0.01);
+  }
+
+  /** Laser lock-on charge warning sweep */
+  laserWarn(): void {
+    if (this.muted || !this.ctx) return;
+    this.playTone(620, 1380, 0.22, 'triangle', 0.08);
+    this.playTone(930, 1860, 0.2, 'sine', 0.055, 0.02);
+  }
+
+  /**
+   * Industrial Boss Entrance Rising Warning Klaxon Siren!
+   * Sweeps upward with resonant industrial brass/sawtooth bite + sub-drone pulse.
+   */
+  bossWarningSiren(): void {
+    if (this.muted || !this.ctx) return;
+    const ctx = this.ctx;
+    const dest = this.getSfxDest();
+    if (!dest) return;
+    const now = ctx.currentTime;
+
+    const triggerSweep = (startOffset: number) => {
+      const t0 = now + startOffset;
+      const dur = 0.52;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(480, t0);
+      filter.frequency.exponentialRampToValueAtTime(1650, t0 + dur * 0.85);
+      filter.Q.value = 2.2;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.19, t0 + 0.05);
+      gain.gain.setValueAtTime(0.17, t0 + dur * 0.78);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+
+      filter.connect(gain);
+      gain.connect(dest);
+
+      for (const [det, mult] of [
+        [-6, 1.0],
+        [6, 1.0],
+        [0, 1.5],
+      ] as const) {
+        const osc = ctx.createOscillator();
+        osc.type = mult === 1.5 ? 'triangle' : 'sawtooth';
+        osc.frequency.setValueAtTime(245 * mult, t0);
+        osc.frequency.exponentialRampToValueAtTime(740 * mult, t0 + dur * 0.88);
+        osc.detune.setValueAtTime(det, t0);
+        osc.connect(filter);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.02);
+      }
+
+      // Low menacing sub-pulse beneath the siren
+      const sub = ctx.createOscillator();
+      const subG = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(64, t0);
+      sub.frequency.linearRampToValueAtTime(86, t0 + dur);
+      subG.gain.setValueAtTime(0.001, t0);
+      subG.gain.linearRampToValueAtTime(0.16, t0 + 0.06);
+      subG.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      sub.connect(subG);
+      subG.connect(dest);
+      sub.start(t0);
+      sub.stop(t0 + dur + 0.02);
+    };
+
+    triggerSweep(0);
+    triggerSweep(0.6);
+  }
+
+  /** Boss mega-beam firing roar */
   bossLaser(): void {
-    this.playNoise(0.7, 0.16, 300);
-    this.playTone(420, 90, 0.7, 'sawtooth', 0.14);
+    if (this.muted || !this.ctx) return;
+    this.playNoise(0.75, 0.2, 650, 'sfx', 'lowpass');
+    this.playTone(380, 74, 0.75, 'sawtooth', 0.14);
+    this.playTone(110, 38, 0.78, 'sine', 0.18);
   }
-  hit(): void { this.playTone(190, 95, 0.045, 'square', 0.04); }
+
+  /**
+   * Crisp Metallic Armor Ricochet / Impact Ping.
+   * Dual inharmonic high-mid metallic partials + tight body thud.
+   */
+  hit(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastHitSfxAt < 0.028) return;
+    this.lastHitSfxAt = now;
+
+    // Slight pitch jitter so rapid impacts feel organic and tactile
+    const jitter = 0.92 + Math.random() * 0.18;
+    // Crisp metallic ricochet ping
+    this.playTone(1680 * jitter, 1180 * jitter, 0.044, 'triangle', 0.052);
+    this.playTone(2840 * jitter, 2240 * jitter, 0.032, 'sine', 0.032);
+    // Solid impact punch
+    this.playTone(215, 78, 0.045, 'triangle', 0.062);
+  }
+
+  /** Alias for explicit armored hull impacts */
+  armorHit(): void {
+    this.hit();
+  }
+
+  /**
+   * Sharp Armor-Piercing Critical Hit SFX!
+   * Bright metallic ring + crisp punchy crack so crits feel immediately rewarding.
+   */
+  critHit(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastCritSfxAt < 0.045) return;
+    this.lastCritSfxAt = now;
+
+    const jitter = 0.96 + Math.random() * 0.09;
+    this.playTone(2350 * jitter, 3280 * jitter, 0.068, 'triangle', 0.072);
+    this.playTone(3620 * jitter, 4680 * jitter, 0.055, 'sine', 0.052, 0.008);
+    this.playTone(280, 62, 0.075, 'sine', 0.11);
+    this.playNoise(0.035, 0.07, 3600, 'sfx', 'bandpass');
+  }
+
   powerup(): void {
-    this.playTone(523, 880, 0.1, 'sine', 0.1);
-    this.playTone(880, 1318, 0.15, 'sine', 0.1, 0.08);
+    if (this.muted || !this.ctx) return;
+    this.playTone(523, 880, 0.1, 'triangle', 0.095);
+    this.playTone(880, 1318, 0.16, 'sine', 0.095, 0.075);
   }
+
+  /**
+   * Multi-layered Explosion SFX (crisp punch for regular foes; heavy sub-rumble for big ships).
+   */
   explosion(big = false): void {
-    this.playNoise(big ? 0.35 : 0.15, big ? 0.14 : 0.08, big ? 200 : 500);
-    this.playTone(big ? 130 : 180, 28, big ? 0.38 : 0.16, 'sawtooth', big ? 0.12 : 0.07);
+    if (this.muted || !this.ctx) return;
+    if (big) {
+      // Heavy multi-layer explosion with sub-bass punch
+      this.playTone(112, 26, 0.44, 'sine', 0.24);
+      this.playTone(175, 42, 0.34, 'triangle', 0.13);
+      this.playNoise(0.42, 0.18, 680, 'sfx', 'lowpass');
+      this.playNoise(0.08, 0.12, 2200, 'sfx', 'bandpass');
+    } else {
+      this.playTone(185, 48, 0.16, 'triangle', 0.1);
+      this.playNoise(0.15, 0.09, 950, 'sfx', 'lowpass');
+      this.playNoise(0.04, 0.06, 2600, 'sfx', 'bandpass');
+    }
   }
+
+  /**
+   * Earth-shattering Sub-Bass Boom for Boss Armor Breaks, Elite Ship / Boss Kills & Ultimates!
+   */
+  subBassBoom(intensity = 1.0): void {
+    if (this.muted || !this.ctx) return;
+    const ctx = this.ctx;
+    const dest = this.getSfxDest();
+    if (!dest) return;
+    const now = ctx.currentTime;
+    const scale = Math.max(0.5, Math.min(1.4, intensity));
+    const dur = 0.85 * scale;
+
+    // 1. Massive Sub-Bass Sine Drop (96Hz -> 24Hz)
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(96, now);
+    subOsc.frequency.exponentialRampToValueAtTime(38, now + 0.18);
+    subOsc.frequency.exponentialRampToValueAtTime(24, now + dur);
+
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.36 * scale, now + 0.008);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    subOsc.connect(subGain);
+    subGain.connect(dest);
+    subOsc.start(now);
+    subOsc.stop(now + dur + 0.03);
+
+    // 2. Warm Saturated Mid-Bass Shockwave Punch
+    const bodyOsc = ctx.createOscillator();
+    const bodyFilter = ctx.createBiquadFilter();
+    const bodyGain = ctx.createGain();
+    bodyOsc.type = 'sawtooth';
+    bodyOsc.frequency.setValueAtTime(145, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(32, now + dur * 0.72);
+    bodyFilter.type = 'lowpass';
+    bodyFilter.frequency.setValueAtTime(620, now);
+    bodyFilter.frequency.exponentialRampToValueAtTime(95, now + dur * 0.72);
+    bodyGain.gain.setValueAtTime(0.18 * scale, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.75);
+    bodyOsc.connect(bodyFilter);
+    bodyFilter.connect(bodyGain);
+    bodyGain.connect(dest);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + dur * 0.78);
+
+    // 3. Sweeping Lowpass Blast Roar + Crisp Initial Crack
+    if (this.noiseBuffer) {
+      const roar = ctx.createBufferSource();
+      roar.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1400, now);
+      lp.frequency.exponentialRampToValueAtTime(140, now + dur * 0.9);
+      const rg = ctx.createGain();
+      rg.gain.setValueAtTime(0.24 * scale, now);
+      rg.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.92);
+      roar.connect(lp);
+      lp.connect(rg);
+      rg.connect(dest);
+      roar.start(now);
+      roar.stop(now + dur);
+
+      // Sharp detonation crack transient
+      const crack = ctx.createBufferSource();
+      crack.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2400;
+      bp.Q.value = 0.9;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.16 * scale, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      crack.connect(bp);
+      bp.connect(cg);
+      cg.connect(dest);
+      crack.start(now);
+      crack.stop(now + 0.075);
+    }
+  }
+
+  /** Massive Nuclear / Boss Death Detonation */
   nuke(): void {
-    this.playNoise(0.8, 0.2, 120);
-    this.playTone(240, 22, 0.85, 'sawtooth', 0.2);
+    this.subBassBoom(1.18);
   }
-  graze(): void { this.playTone(1680, 2250, 0.035, 'sine', 0.032); }
+
+  graze(): void {
+    if (this.muted || !this.ctx) return;
+    this.playTone(1720, 2420, 0.038, 'sine', 0.038);
+  }
+
   emp(): void {
-    this.playTone(1200, 140, 0.7, 'sine', 0.18);
-    this.playTone(880, 220, 0.6, 'triangle', 0.14, 0.08);
+    if (this.muted || !this.ctx) return;
+    this.subBassBoom(0.85);
+    this.playTone(1340, 160, 0.68, 'sine', 0.16);
+    this.playTone(920, 210, 0.56, 'triangle', 0.12, 0.06);
   }
 }
 

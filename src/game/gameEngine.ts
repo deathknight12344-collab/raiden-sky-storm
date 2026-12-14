@@ -209,9 +209,15 @@ export class GameEngine {
     s.lightningAlpha = 0;
     s.warningTimer = isBossRush ? 0.9 : 0;
     s.shake = 0;
+    s.cameraZoomKick = 0;
     s.hitStopTimer = 0;
     s.chromaticFlashTimer = 0;
     s.chromaticColor = '#ef4444';
+    s.radialFlashTimer = 0;
+    s.radialFlashMax = 0.35;
+    s.radialFlashX = CANVAS_W * 0.5;
+    s.radialFlashY = CANVAS_H * 0.5;
+    s.radialFlashColor = '#fde047';
     s.afterimageCd = 0;
     s.afterimages = [];
     s.ultActive = null;
@@ -370,7 +376,7 @@ export class GameEngine {
     this.state.stageElapsed = currentStage(this.state).duration;
     this.state.wave = 5;
     this.state.warningTimer = 1.6;
-    audioSys.playTone(440, 220, 0.35, 'sawtooth', 0.14);
+    audioSys.bossWarningSiren();
   }
 
   private handlePlayerDamage = (): void => {
@@ -517,11 +523,19 @@ export class GameEngine {
     const s = this.state;
     if (!s.running || s.paused) return;
 
-    // 魔王破甲 / 狂暴 0.08 秒慢動作頓幀（Hit-stop）與全畫面色差閃光
+    // 魔王破甲 / 狂暴 / 大絕招 頓幀（Hit-stop）、全屏徑向閃光、色差與鏡頭震動張力衰減
+    if (s.radialFlashTimer > 0) {
+      s.radialFlashTimer = Math.max(0, s.radialFlashTimer - dt);
+    }
     if (s.chromaticFlashTimer > 0) {
       s.chromaticFlashTimer = Math.max(0, s.chromaticFlashTimer - dt);
     }
-    if (s.shake > 0) s.shake = Math.max(0, s.shake - dt * 28);
+    if (s.cameraZoomKick > 0) {
+      s.cameraZoomKick = Math.max(0, s.cameraZoomKick * Math.exp(-dt * 11) - dt * 0.008);
+    }
+    if (s.shake > 0) {
+      s.shake = Math.max(0, s.shake * Math.exp(-dt * 4.5) - dt * 14);
+    }
 
     let simDt = dt;
     if (s.hitStopTimer > 0) {
