@@ -1,0 +1,485 @@
+import { DIFFICULTY } from '../config/constants';
+import { UPGRADE_COSTS, UPGRADE_DEFS } from '../config/hangar';
+import { SHIPS, SHIP_ORDER } from '../config/ships';
+import { STAGES } from '../config/stages';
+import {
+  PRIMARY_ORDER,
+  PRIMARY_WEAPONS,
+  SECONDARY_ORDER,
+  SECONDARY_WEAPONS,
+  ULTIMATES,
+  ULT_ORDER,
+} from '../config/weapons';
+import type { GameEngine, GameOverSummary, StageClearSummary } from '../game/gameEngine';
+import type {
+  DifficultyKey,
+  PrimaryWeaponId,
+  SecondaryWeaponId,
+  ShipId,
+  StageRank,
+  UltId,
+  UpgradeId,
+} from '../game/types';
+import { drawPlayerShip } from '../renderer/shipRenderer';
+import { audioSys } from '../systems/audioSystem';
+import { getAtkMul } from '../systems/grazeFeverSystem';
+import { bindInstantButton } from '../systems/inputSystem';
+import { saveSys } from '../systems/saveSystem';
+
+export class UIManager {
+  private readonly engine: GameEngine;
+  private hangarReturnScreen: 'start' | 'end' = 'start';
+
+  constructor(engine: GameEngine) {
+    this.engine = engine;
+    this.engine.attachUIHooks({
+      onStageLoaded: () => this.onStageLoaded(),
+      onSyncArmory: () => this.syncArmoryUI(),
+      onUpdateUltBtn: () => this.updateUltBtn(),
+      onStageClear: (summary) => this.showStageClearScreen(summary),
+      onGameOver: (summary) => this.showGameOverScreen(summary),
+      onPauseChanged: (paused) => {
+        const btn = document.getElementById('btn-pause');
+        if (btn) btn.textContent = paused ? '繼續' : '暫停';
+      },
+    });
+
+    this.bindStaticControls();
+    this.buildArmoryUI();
+    this.renderShipSelectUI();
+    this.renderStartStageButtons();
+    this.syncStartUltButtons();
+  }
+
+  private bindStaticControls(): void {
+    document.getElementById('btn-portrait-dismiss')?.addEventListener('click', () => {
+      const hint = document.getElementById('portrait-hint');
+      if (hint) hint.style.display = 'none';
+    });
+
+    document.getElementById('btn-open-hangar-start')?.addEventListener('click', () => {
+      this.openHangar('start');
+    });
+
+    document.getElementById('hangar-close-btn')?.addEventListener('click', () => {
+      this.closeHangar();
+    });
+
+    ULT_ORDER.forEach((ultId) => {
+      document.getElementById(`start-ult-${ultId}`)?.addEventListener('click', () => {
+        this.engine.selectStartUlt(ultId);
+        this.syncStartUltButtons();
+      });
+    });
+
+    (['easy', 'normal', 'hell'] as DifficultyKey[]).forEach((diffKey) => {
+      document.getElementById(`btn-diff-${diffKey}`)?.addEventListener('click', () => {
+        this.engine.startGame(diffKey);
+      });
+    });
+
+    // Armory fixed buttons
+    [1, 3, 5].forEach((lv) => {
+      document.getElementById(`armory-lv-${lv}`)?.addEventListener('click', () => {
+        this.engine.setWeaponLv(lv);
+      });
+    });
+    document.getElementById('armory-refill-ult')?.addEventListener('click', () => {
+      this.engine.refillUltTest();
+    });
+    document.getElementById('armory-jump-boss')?.addEventListener('click', () => {
+      document.getElementById('armory-panel')?.classList.add('hidden');
+      this.engine.jumpToBossTest();
+    });
+
+    // Multi-touch instant HUD buttons
+    bindInstantButton('btn-ult', () => this.engine.triggerPlayerUlt());
+    bindInstantButton('btn-ult-cycle', () => this.engine.cycleUlt());
+    bindInstantButton('btn-armory', () => {
+      document.getElementById('armory-panel')?.classList.toggle('hidden');
+      this.syncArmoryUI();
+    });
+    bindInstantButton('btn-mute', (el) => {
+      audioSys.muted = !audioSys.muted;
+      el.textContent = audioSys.muted ? '🔇 靜音' : '🔊 音樂';
+    });
+    bindInstantButton('btn-pause', () => {
+      this.engine.togglePause();
+    });
+  }
+
+  private syncStartUltButtons(): void {
+    const selected = this.engine.state.selectedStartUlt;
+    ULT_ORDER.forEach((id) => {
+      document.getElementById(`start-ult-${id}`)?.classList.toggle('active', id === selected);
+    });
+  }
+
+  private onStageLoaded(): void {
+    document.getElementById('armory-panel')?.classList.add('hidden');
+    document.getElementById('screen-start')?.classList.add('hidden');
+    document.getElementById('screen-end')?.classList.add('hidden');
+    document.getElementById('hud-controls')?.classList.remove('hidden');
+    const pauseBtn = document.getElementById('btn-pause');
+    if (pauseBtn) pauseBtn.textContent = '暫停';
+  }
+
+  buildArmoryUI(): void {
+    const pEl = document.getElementById('armory-primary');
+    if (pEl) {
+      pEl.innerHTML = PRIMARY_ORDER.map(
+        (id) =>
+          `<button class="w-btn p-${id}" id="ab-p-${id}" data-primary="${id}">${PRIMARY_WEAPONS[id].short}</button>`
+      ).join('');
+      pEl.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-primary]');
+        if (btn?.dataset.primary) {
+          this.engine.setPrimaryTest(btn.dataset.primary as PrimaryWeaponId);
+        }
+      });
+    }
+
+    const sEl = document.getElementById('armory-secondary');
+    if (sEl) {
+      sEl.innerHTML = SECONDARY_ORDER.map(
+        (id) =>
+          `<button class="w-btn" id="ab-s-${id}" data-secondary="${id}">${SECONDARY_WEAPONS[id].short}</button>`
+      ).join('');
+      sEl.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-secondary]');
+        if (btn?.dataset.secondary) {
+          this.engine.setSecondaryTest(btn.dataset.secondary as SecondaryWeaponId);
+        }
+      });
+    }
+
+    const uEl = document.getElementById('armory-ult');
+    if (uEl) {
+      uEl.innerHTML = ULT_ORDER.map(
+        (id) =>
+          `<button class="w-btn" id="ab-u-${id}" data-ult="${id}">${ULTIMATES[id].name}</button>`
+      ).join('');
+      uEl.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ult]');
+        if (btn?.dataset.ult) {
+          this.engine.setUltTest(btn.dataset.ult as UltId);
+        }
+      });
+    }
+
+    const stEl = document.getElementById('armory-stages');
+    if (stEl) {
+      stEl.innerHTML = STAGES.map(
+        (s) =>
+          `<button class="w-btn" id="ab-st-${s.id}" data-stage-idx="${s.id - 1}">S${s.id} ${s.name}</button>`
+      ).join('');
+      stEl.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-stage-idx]');
+        if (btn?.dataset.stageIdx !== undefined) {
+          document.getElementById('armory-panel')?.classList.add('hidden');
+          this.engine.loadStage(Number(btn.dataset.stageIdx), true);
+        }
+      });
+    }
+  }
+
+  syncArmoryUI(): void {
+    const p = this.engine.state.player;
+    PRIMARY_ORDER.forEach((id) => {
+      document.getElementById(`ab-p-${id}`)?.classList.toggle('active', p.primary === id);
+    });
+    SECONDARY_ORDER.forEach((id) => {
+      document.getElementById(`ab-s-${id}`)?.classList.toggle('active', p.secondary === id);
+    });
+    ULT_ORDER.forEach((id) => {
+      document.getElementById(`ab-u-${id}`)?.classList.toggle('active', p.ultType === id);
+    });
+    STAGES.forEach((s) => {
+      document
+        .getElementById(`ab-st-${s.id}`)
+        ?.classList.toggle('active', this.engine.state.stageIdx === s.id - 1);
+    });
+    this.updateUltBtn();
+  }
+
+  updateUltBtn(): void {
+    const p = this.engine.state.player;
+    const u = ULTIMATES[p.ultType];
+    const btn = document.getElementById('btn-ult');
+    const label = document.getElementById('ult-label');
+    const count = document.getElementById('ult-count');
+    if (label) label.textContent = u.name;
+    if (count) {
+      count.textContent =
+        p.ultStocks >= p.maxUltStocks
+          ? `x${p.ultStocks} (MAX)`
+          : `x${p.ultStocks} (${Math.floor(p.ultCharge)}%)`;
+    }
+    if (btn) {
+      btn.style.borderColor = p.ultStocks > 0 ? u.color : '#64748b';
+      btn.classList.toggle('disabled', p.ultStocks <= 0);
+    }
+  }
+
+  renderShipSelectUI(): void {
+    const box = document.getElementById('ship-select-group');
+    if (!box) return;
+    box.innerHTML = SHIP_ORDER.map((id) => {
+      const s = SHIPS[id];
+      const unlocked = saveSys.isShipUnlocked(id);
+      const sel = this.engine.state.selectedShip === id ? 'selected' : '';
+      const lockCls = unlocked ? '' : 'locked';
+      const sub = unlocked
+        ? `<small>${s.desc}</small>`
+        : `<span class="lock-tag">${s.lockMsg || ''}</span>`;
+      return `<div class="ship-card ${s.cls} ${sel} ${lockCls}" data-ship-id="${id}">
+        <canvas id="preview-${id}" class="ship-preview" width="100" height="64"></canvas>
+        <div class="ship-info"><b>${unlocked ? s.name : '🔒 ' + s.name}</b>${sub}</div>
+      </div>`;
+    }).join('');
+
+    box.querySelectorAll<HTMLElement>('[data-ship-id]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const shipId = card.dataset.shipId as ShipId | undefined;
+        if (shipId && this.engine.selectShip(shipId)) {
+          this.renderShipSelectUI();
+        }
+      });
+    });
+
+    SHIP_ORDER.forEach((id) => {
+      const cv = document.getElementById(`preview-${id}`) as HTMLCanvasElement | null;
+      if (cv) {
+        const c = cv.getContext('2d');
+        if (c) {
+          c.clearRect(0, 0, 100, 64);
+          drawPlayerShip(c, id, 52, 32, 0, 1, 1.15, false);
+        }
+      }
+    });
+  }
+
+  renderStartStageButtons(): void {
+    const hsEl = document.getElementById('start-highscore');
+    if (hsEl) hsEl.textContent = `🏆 歷史最高分：${saveSys.data.highScore.toLocaleString()}`;
+    const cEl = document.getElementById('start-coins');
+    if (cEl) cEl.textContent = `🪙 金幣：${saveSys.data.coins.toLocaleString()}`;
+
+    const rankColors: Record<StageRank, string> = {
+      S: '#fbbf24',
+      A: '#38bdf8',
+      B: '#4ade80',
+      C: '#94a3b8',
+    };
+    const row = document.getElementById('start-stage-row');
+    if (!row) return;
+    row.innerHTML = STAGES.map((s) => {
+      const rk = saveSys.data.stageRanks[s.id];
+      const badge = rk ? ` <b style="color:${rankColors[rk]}">[${rk}]</b>` : '';
+      const activeCls = s.id === this.engine.state.selectedStartStage ? 'stage-active' : '';
+      return `<button id="start-st-${s.id}" class="chip-btn ${activeCls}" data-stage-id="${s.id}">S${s.id} ${s.name}${badge}</button>`;
+    }).join('');
+
+    row.querySelectorAll<HTMLButtonElement>('[data-stage-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const stId = Number(btn.dataset.stageId);
+        this.engine.selectStartStage(stId);
+        STAGES.forEach((s) => {
+          document
+            .getElementById(`start-st-${s.id}`)
+            ?.classList.toggle('stage-active', s.id === stId);
+        });
+      });
+    });
+  }
+
+  openHangar(fromScreen: 'start' | 'end'): void {
+    this.hangarReturnScreen = fromScreen;
+    document.getElementById('screen-start')?.classList.add('hidden');
+    document.getElementById('screen-end')?.classList.add('hidden');
+    document.getElementById('screen-hangar')?.classList.remove('hidden');
+    this.renderHangarUI();
+  }
+
+  closeHangar(): void {
+    document.getElementById('screen-hangar')?.classList.add('hidden');
+    if (this.hangarReturnScreen === 'end') {
+      const ec = document.getElementById('end-coins-val');
+      if (ec) ec.textContent = saveSys.data.coins.toLocaleString();
+      document.getElementById('screen-end')?.classList.remove('hidden');
+    } else {
+      this.renderStartStageButtons();
+      document.getElementById('screen-start')?.classList.remove('hidden');
+    }
+  }
+
+  private buyUpgrade(id: UpgradeId): void {
+    const lv = saveSys.getUpg(id);
+    if (lv >= 10) return;
+    const cost = UPGRADE_COSTS[lv];
+    if (saveSys.data.coins < cost) return;
+    saveSys.data.coins -= cost;
+    saveSys.data.upgrades[id] = lv + 1;
+    saveSys.save();
+    audioSys.init();
+    audioSys.powerup();
+    this.renderHangarUI();
+  }
+
+  renderHangarUI(): void {
+    const coinsEl = document.getElementById('hangar-coins');
+    if (coinsEl) coinsEl.textContent = `🪙 ${saveSys.data.coins.toLocaleString()}`;
+
+    const s = this.engine.state;
+    const sCfg = SHIPS[s.selectedShip] || SHIPS.valkyrie;
+    const bonusHp = s.selectedShip === 'seraph' ? 2 : s.selectedShip === 'crimson' ? 1 : 0;
+    const totalHp =
+      (DIFFICULTY[s.diffKey] || DIFFICULTY.normal).maxHp +
+      bonusHp +
+      Math.floor(saveSys.getUpg('hp') / 2);
+    const totalAtk = Math.round(getAtkMul(s) * 100);
+    const totalDef = saveSys.getUpg('def') * 3 + (s.selectedShip === 'emerald' ? 12 : 0);
+    const totalSpd = Math.round((1 + saveSys.getUpg('spd') * 0.04) * 100);
+    const totalUlt = Math.round(
+      (1 + saveSys.getUpg('ult') * 0.08) * (s.selectedShip === 'violet' ? 1.4 : 1.0) * 100
+    );
+
+    const sb = document.getElementById('hangar-stats-bar');
+    if (sb) {
+      sb.innerHTML =
+        `<b style="color:#fbbf24;">當前戰機【${sCfg.name}】實戰總戰力：</b>` +
+        `護盾 <b>${totalHp}格</b> ｜ 攻擊 <b>${totalAtk}%</b> ｜ 格擋閃避 <b>${totalDef}%</b> ｜ 移速 <b>${totalSpd}%</b> ｜ 充能 <b>${totalUlt}%</b>`;
+    }
+
+    const listEl = document.getElementById('hangar-list');
+    if (!listEl) return;
+    listEl.innerHTML = UPGRADE_DEFS.map((u) => {
+      const lv = saveSys.getUpg(u.id);
+      const isMax = lv >= u.maxLv;
+      const cost = isMax ? 0 : UPGRADE_COSTS[lv];
+      const canBuy = !isMax && saveSys.data.coins >= cost;
+      const pips = Array.from(
+        { length: 10 },
+        (_, i) => `<div class="hangar-pip ${i < lv ? 'filled' : ''}"></div>`
+      ).join('');
+      return `<div class="hangar-row">
+        <div class="hangar-info">
+          <b>${u.name} <span style="color:#fbbf24;">Lv.${lv}/10</span></b>
+          <small>${u.desc(lv)}</small>
+          <div class="hangar-bar">${pips}</div>
+        </div>
+        <button class="hangar-buy" ${canBuy ? '' : 'disabled'} data-buy-upg="${u.id}">${
+        isMax ? '已達滿級' : `🪙 ${cost}`
+      }</button>
+      </div>`;
+    }).join('');
+
+    listEl.querySelectorAll<HTMLButtonElement>('[data-buy-upg]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const upgId = btn.dataset.buyUpg as UpgradeId | undefined;
+        if (upgId) this.buyUpgrade(upgId);
+      });
+    });
+  }
+
+  showStartScreen(): void {
+    audioSys.stopBgm();
+    this.renderShipSelectUI();
+    this.renderStartStageButtons();
+    document.getElementById('screen-end')?.classList.add('hidden');
+    document.getElementById('screen-start')?.classList.remove('hidden');
+  }
+
+  private showStageClearScreen(summary: StageClearSummary): void {
+    document.getElementById('hud-controls')?.classList.add('hidden');
+    document.getElementById('armory-panel')?.classList.add('hidden');
+
+    const titleEl = document.getElementById('end-title');
+    if (titleEl) {
+      titleEl.textContent = summary.isFinal
+        ? '🏆 ALL 20 STAGES CLEAR! 🏆'
+        : `STAGE ${summary.stageId} CLEAR!`;
+    }
+
+    const bonusStr = summary.bonusTags.length
+      ? ` <span style="color:#4ade80;">(${summary.bonusTags.join('・')})</span>`
+      : '';
+    const unlockMsg = summary.unlockedShipName
+      ? `<br><span style="color:#fde047;font-weight:bold;">🎉 隱藏戰機【${summary.unlockedShipName}】已解鎖！可至主選單選用！</span>`
+      : '';
+
+    const statsEl = document.getElementById('end-stats');
+    if (statsEl) {
+      statsEl.innerHTML =
+        `擊破魔王：<b>${summary.bossName}</b><br>` +
+        `總分：<b>${summary.score.toLocaleString()}</b> ｜ 本關獲得：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>) ｜ 評價：<b style="color:#fbbf24;font-size:22px;">${summary.rank}</b>` +
+        (summary.isFinal
+          ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜全破《雷電：蒼穹風暴》全部 20 大關卡！</span>' +
+            unlockMsg
+          : '<br><span style="color:#7dd3fc;">可先進入「機庫改裝」強化戰機，再挑戰下一關！</span>');
+    }
+
+    const actionsEl = document.getElementById('end-actions');
+    if (actionsEl) {
+      if (summary.isFinal) {
+        actionsEl.innerHTML =
+          `<button class="btn" id="end-btn-hangar" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>` +
+          `<button class="btn btn-normal" id="end-btn-menu">返回主選單</button>` +
+          `<button class="btn btn-easy" id="end-btn-restart">從頭再挑戰</button>`;
+        document.getElementById('end-btn-restart')?.addEventListener('click', () => {
+          this.engine.startGame(this.engine.state.diffKey);
+        });
+      } else {
+        actionsEl.innerHTML =
+          `<button class="btn" id="end-btn-hangar" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>` +
+          `<button class="btn btn-easy" id="end-btn-next">進入 Stage ${summary.stageId + 1}：${summary.nextStageName ?? ''} ➔</button>` +
+          `<button class="btn btn-normal" id="end-btn-menu">返回選單</button>`;
+        document.getElementById('end-btn-next')?.addEventListener('click', () => {
+          this.engine.loadStage(this.engine.state.stageIdx + 1, true);
+        });
+      }
+      document.getElementById('end-btn-hangar')?.addEventListener('click', () => {
+        this.openHangar('end');
+      });
+      document.getElementById('end-btn-menu')?.addEventListener('click', () => {
+        this.showStartScreen();
+      });
+    }
+
+    document.getElementById('screen-end')?.classList.remove('hidden');
+  }
+
+  private showGameOverScreen(summary: GameOverSummary): void {
+    document.getElementById('hud-controls')?.classList.add('hidden');
+    document.getElementById('armory-panel')?.classList.add('hidden');
+
+    const titleEl = document.getElementById('end-title');
+    if (titleEl) titleEl.textContent = 'MISSION FAILED';
+
+    const statsEl = document.getElementById('end-stats');
+    if (statsEl) {
+      statsEl.innerHTML =
+        `陣亡關卡：Stage ${summary.stageId} ${summary.stageName} ｜ 難度：${summary.diffName}<br>` +
+        `最終分數：<b>${summary.score.toLocaleString()}</b> ｜ 獲得金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b> (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>)`;
+    }
+
+    const actionsEl = document.getElementById('end-actions');
+    if (actionsEl) {
+      actionsEl.innerHTML =
+        `<button class="btn" id="end-btn-hangar" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>` +
+        `<button class="btn btn-easy" id="end-btn-retry">重試 Stage ${summary.stageId}</button>` +
+        `<button class="btn btn-normal" id="end-btn-menu">更換戰機 / 選關</button>`;
+      document.getElementById('end-btn-hangar')?.addEventListener('click', () => {
+        this.openHangar('end');
+      });
+      document.getElementById('end-btn-retry')?.addEventListener('click', () => {
+        this.engine.loadStage(this.engine.state.stageIdx, false);
+      });
+      document.getElementById('end-btn-menu')?.addEventListener('click', () => {
+        this.showStartScreen();
+      });
+    }
+
+    document.getElementById('screen-end')?.classList.remove('hidden');
+  }
+}

@@ -1,0 +1,840 @@
+import { CANVAS_H, CANVAS_W } from '../config/constants';
+import {
+  PRIMARY_ORDER,
+  PRIMARY_WEAPONS,
+  SECONDARY_ORDER,
+  SECONDARY_WEAPONS,
+} from '../config/weapons';
+import { showBanner, type GameState } from '../game/gameState';
+import { audioSys } from '../systems/audioSystem';
+import {
+  addScore,
+  addUltCharge,
+  getGrazeRadius,
+  getUltDmgMul,
+  triggerBulletGraze,
+} from '../systems/grazeFeverSystem';
+import { saveSys } from '../systems/saveSystem';
+import { applyDamageToBoss } from './boss';
+import { applyDamageToEnemy } from './enemy';
+import {
+  spawnExplosion,
+  spawnFloatText,
+  spawnShockwave,
+  type EnemyEntity,
+  type GamePools,
+} from './pools';
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export function getOrbitPodPositions(state: GameState): Point2D[] {
+  const p = state.player;
+  const count = p.weaponLv >= 4 ? 4 : p.weaponLv >= 2 ? 3 : 2;
+  const res: Point2D[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = p.orbitAngle + ((Math.PI * 2) / count) * i;
+    res.push({ x: p.x + Math.cos(a) * 46, y: p.y + Math.sin(a) * 46 });
+  }
+  return res;
+}
+
+export function firePrimaryWeapon(
+  state: GameState,
+  pools: GamePools,
+  onUltChanged: () => void
+): number {
+  const p = state.player;
+  const lv = p.weaponLv;
+
+  if (p.primary === 'vulcan') {
+    // 1. 紅・火神散彈：【廣角壓制＋近距貼臉暴擊 +45%】
+    const anglesMap: Record<number, number[]> = {
+      1: [-0.08, 0, 0.08],
+      2: [-0.16, -0.08, 0, 0.08, 0.16],
+      3: [-0.22, -0.14, -0.07, 0, 0.07, 0.14, 0.22],
+      4: [-0.28, -0.21, -0.14, -0.07, 0, 0.07, 0.14, 0.21, 0.28],
+      5: [-0.35, -0.28, -0.21, -0.14, -0.07, 0, 0.07, 0.14, 0.21, 0.28, 0.35],
+    };
+    const spd = 860 + lv * 22;
+    for (const ang of anglesMap[lv] || anglesMap[1]) {
+      pools.pBullets.spawn((b) => {
+        b.x = p.x + 24;
+        b.y = p.y;
+        b.vx = Math.cos(ang) * spd;
+        b.vy = Math.sin(ang) * spd;
+        b.dmg = 1.35 + lv * 0.14;
+        b.type = 'vulcan';
+        b.r = 5;
+        b.life = 1.8;
+        b.pierce = false;
+        b.hitIds = null;
+        b.aoe = 0;
+        b.burn = 0;
+        b.pierceDef = 0;
+        b.color = '#38bdf8';
+      });
+    }
+    audioSys.shoot();
+    return [0.16, 0.14, 0.122, 0.105, 0.088][lv - 1];
+  }
+
+  if (p.primary === 'laser') {
+    // 2. 藍・電漿雷射：【高傷貫穿＋無視魔王 35% 裝甲防禦！】
+    const offsets =
+      lv === 1 ? [0] : lv <= 3 ? [-7, 7] : lv === 4 ? [-10, 0, 10] : [-12, -4, 4, 12];
+    const beamDmg = 1.45 + lv * 0.28;
+    const beamR = 4.2 + lv * 0.35;
+    for (const oy of offsets) {
+      pools.pBullets.spawn((b) => {
+        b.x = p.x + 26;
+        b.y = p.y + oy;
+        b.vx = 1180;
+        b.vy = 0;
+        b.dmg = beamDmg;
+        b.type = 'laser';
+        b.r = beamR;
+        b.life = 1.2;
+        b.pierce = true;
+        b.hitIds = new Set();
+        b.aoe = 0;
+        b.burn = 0;
+        b.pierceDef = 0.35;
+        b.color = '#38bdf8';
+      });
+    }
+    audioSys.laser();
+    return [0.175, 0.155, 0.138, 0.12, 0.102][lv - 1];
+  }
+
+  if (p.primary === 'lightning') {
+    // 3. 紫・脈衝電弧：【全屏自動連鎖＋感電麻痺減速 25%】
+    const maxTargets = 2 + lv;
+    type TargetCandidate =
+      | { ref: EnemyEntity; isBoss: false; d: number }
+      | { ref: NonNullable<GameState['boss']>; isBoss: true; d: number };
+
+    const candidates: TargetCandidate[] = [];
+    pools.enemies.forEachActive((e) => {
+      if (e.x > p.x - 120 && e.x < CANVAS_W + 20) {
+        candidates.push({ ref: e, isBoss: false, d: Math.hypot(e.x - p.x, e.y - p.y) });
+      }
+    });
+    if (state.boss && !state.boss.dying) {
+      candidates.push({
+        ref: state.boss,
+        isBoss: true,
+        d: Math.hypot(state.boss.x - p.x, state.boss.y - p.y),
+      });
+    }
+    candidates.sort((a, b) => a.d - b.d);
+
+    let prevX = p.x + 24;
+    let prevY = p.y;
+    const picked = candidates.slice(0, maxTargets);
+    if (picked.length > 0) {
+      const dmg = 2.6 + lv * 0.72;
+      for (const t of picked) {
+        state.lightningArcs.push({
+          x1: prevX,
+          y1: prevY,
+          x2: t.ref.x,
+          y2: t.ref.y,
+          life: 0.13,
+        });
+        spawnExplosion(pools, t.ref.x, t.ref.y, 3, '#c084fc', 110);
+        if (t.isBoss) {
+          applyDamageToBoss(state, dmg * 1.2, false, 0.1);
+        } else {
+          applyDamageToEnemy(state, pools, t.ref, dmg, 0, 1.8, onUltChanged);
+        }
+        prevX = t.ref.x;
+        prevY = t.ref.y;
+      }
+    } else {
+      state.lightningArcs.push({
+        x1: p.x + 24,
+        y1: p.y,
+        x2: p.x + 220,
+        y2: p.y + (Math.random() - 0.5) * 70,
+        life: 0.1,
+      });
+    }
+    audioSys.zap();
+    return [0.21, 0.185, 0.16, 0.138, 0.112][lv - 1];
+  }
+
+  if (p.primary === 'wave') {
+    // 4. 綠・重裝波動砲：【超寬穿透月牙波＋震碎小型敵方子彈（攻防一體）！】
+    const count = lv >= 4 ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const oy = count === 2 ? (i === 0 ? -20 : 20) : 0;
+      pools.pBullets.spawn((b) => {
+        b.x = p.x + 26;
+        b.y = p.y + oy;
+        b.vx = 700 + lv * 25;
+        b.vy = 0;
+        b.dmg = 2.9 + lv * 0.82;
+        b.type = 'wave';
+        b.r = 20 + lv * 6;
+        b.life = 1.8;
+        b.pierce = true;
+        b.hitIds = new Set();
+        b.aoe = 0;
+        b.burn = 0;
+        b.pierceDef = 0.15;
+        b.color = '#4ade80';
+      });
+    }
+    audioSys.wave();
+    return [0.27, 0.24, 0.21, 0.175, 0.145][lv - 1];
+  }
+
+  if (p.primary === 'magma') {
+    // 5. 橘・爆裂火球：【大範圍衝擊波 AoE ＋ 4層可疊加高傷燃燒！】
+    const angles =
+      lv === 1
+        ? [0]
+        : lv === 2
+          ? [-0.08, 0.08]
+          : lv === 3
+            ? [-0.14, 0, 0.14]
+            : [-0.2, -0.07, 0.07, 0.2];
+    for (const ang of angles) {
+      pools.pBullets.spawn((b) => {
+        b.x = p.x + 22;
+        b.y = p.y;
+        b.vx = Math.cos(ang) * (530 + lv * 20);
+        b.vy = Math.sin(ang) * (530 + lv * 20);
+        b.dmg = 3.4 + lv * 0.78;
+        b.type = 'magma';
+        b.r = 9 + lv;
+        b.life = 2.2;
+        b.pierce = false;
+        b.hitIds = null;
+        b.aoe = 70 + lv * 14;
+        b.burn = 3.2;
+        b.pierceDef = 0;
+        b.color = '#fb923c';
+      });
+    }
+    audioSys.magma();
+    return [0.33, 0.29, 0.25, 0.21, 0.175][lv - 1];
+  }
+
+  return 0.15;
+}
+
+export function fireSecondaryWeapon(state: GameState, pools: GamePools): number {
+  const p = state.player;
+  const lv = p.weaponLv;
+
+  if (p.secondary === 'homing') {
+    [-17, 17].forEach((oy) =>
+      pools.pBullets.spawn((b) => {
+        b.x = p.x + 6;
+        b.y = p.y + oy;
+        b.vx = 240;
+        b.vy = oy * 3.2;
+        b.dmg = 2.4 + lv * 0.3;
+        b.type = 'missile';
+        b.r = 6;
+        b.life = 3.0;
+        b.pierce = false;
+        b.hitIds = null;
+        b.aoe = 0;
+        b.burn = 0;
+        b.pierceDef = 0;
+        b.color = '#38bdf8';
+      })
+    );
+    audioSys.missile();
+    return 0.75;
+  }
+
+  if (p.secondary === 'nuke_missile') {
+    pools.pBullets.spawn((b) => {
+      b.x = p.x + 18;
+      b.y = p.y;
+      b.vx = 360;
+      b.vy = 0;
+      b.dmg = 6.5 + lv * 1.4;
+      b.type = 'nuke_m';
+      b.r = 9;
+      b.life = 3.0;
+      b.pierce = false;
+      b.hitIds = null;
+      b.aoe = 115;
+      b.burn = 0;
+      b.pierceDef = 0;
+      b.color = '#fbbf24';
+    });
+    audioSys.magma();
+    return 1.2;
+  }
+
+  if (p.secondary === 'orbit') {
+    for (const pod of getOrbitPodPositions(state)) {
+      pools.pBullets.spawn((b) => {
+        b.x = pod.x + 10;
+        b.y = pod.y;
+        b.vx = 840;
+        b.vy = 0;
+        b.dmg = 1.2;
+        b.type = 'pod_shot';
+        b.r = 4;
+        b.life = 1.5;
+        b.pierce = false;
+        b.hitIds = null;
+        b.aoe = 0;
+        b.burn = 0;
+        b.pierceDef = 0;
+        b.color = '#4ade80';
+      });
+    }
+    return 0.3;
+  }
+
+  if (p.secondary === 'diagonal') {
+    [-0.78, 0.78].forEach((ang) =>
+      pools.pBullets.spawn((b) => {
+        b.x = p.x + 8;
+        b.y = p.y;
+        b.vx = Math.cos(ang) * 760;
+        b.vy = Math.sin(ang) * 760;
+        b.dmg = 2.2 + lv * 0.35;
+        b.type = 'diag';
+        b.r = 5;
+        b.life = 1.6;
+        b.pierce = false;
+        b.hitIds = null;
+        b.aoe = 0;
+        b.burn = 0;
+        b.pierceDef = 0;
+        b.color = '#c084fc';
+      })
+    );
+    return 0.3;
+  }
+
+  if (p.secondary === 'rear') {
+    let rearTarget: EnemyEntity | null = null;
+    let minD = 999999;
+    pools.enemies.forEachActive((e) => {
+      if (e.x < p.x + 40) {
+        const d = (e.x - p.x) ** 2 + (e.y - p.y) ** 2;
+        if (d < minD) {
+          minD = d;
+          rearTarget = e;
+        }
+      }
+    });
+    const lockedRear = rearTarget as EnemyEntity | null;
+    const baseAng = lockedRear
+      ? Math.atan2(lockedRear.y - p.y, lockedRear.x - p.x)
+      : Math.PI;
+    [-0.18, 0, 0.18].forEach((da) =>
+      pools.pBullets.spawn((b) => {
+        b.x = p.x - 18;
+        b.y = p.y;
+        b.vx = Math.cos(baseAng + da) * 720;
+        b.vy = Math.sin(baseAng + da) * 720;
+        b.dmg = 2.0 + lv * 0.3;
+        b.type = 'rear';
+        b.r = 5;
+        b.life = 1.4;
+        b.pierce = false;
+        b.hitIds = null;
+        b.aoe = 0;
+        b.burn = 0;
+        b.pierceDef = 0;
+        b.color = '#f472b6';
+      })
+    );
+    return 0.36;
+  }
+
+  return 0.6;
+}
+
+export function triggerUlt(
+  state: GameState,
+  pools: GamePools,
+  onUltChanged: () => void
+): void {
+  const p = state.player;
+  if (p.ultStocks <= 0 || state.ultActive) return;
+  p.ultStocks--;
+  onUltChanged();
+
+  if (p.ultType === 'nuke') {
+    p.invuln = Math.max(p.invuln, 1.8);
+    state.ultActive = {
+      type: 'nuke',
+      x: Math.min(CANVAS_W - 140, p.x + 220),
+      y: p.y,
+      r: 10,
+      maxR: 820,
+      delay: 0.35,
+      exploded: false,
+    };
+    audioSys.nuke();
+  } else if (p.ultType === 'beam') {
+    p.invuln = Math.max(p.invuln, 3.2);
+    state.ultActive = { type: 'beam', timer: 3.0, maxTimer: 3.0, tickCd: 0 };
+    audioSys.nuke();
+  } else if (p.ultType === 'emp') {
+    p.invuln = Math.max(p.invuln, 2.2);
+    state.ultActive = { type: 'emp', timer: 1.0, maxTimer: 1.0, r: 10, maxR: 1100 };
+    state.shake = 14;
+    audioSys.emp();
+    pools.eBullets.forEachActive((b) => {
+      pools.items.spawn((it) => {
+        it.x = b.x;
+        it.y = b.y;
+        it.vx = 0;
+        it.vy = 0;
+        it.type = 'C';
+        it.subIdx = 0;
+        it.t = 0;
+      });
+      b.active = false;
+    });
+    pools.enemies.forEachActive((e) => {
+      spawnExplosion(pools, e.x, e.y, 10, '#c084fc', 180);
+      pools.items.spawn((it) => {
+        it.x = e.x;
+        it.y = e.y;
+        it.vx = 0;
+        it.vy = 0;
+        it.type = 'C';
+        it.subIdx = 0;
+        it.t = 0;
+      });
+      addScore(state, e.sizeClass === 'medium' ? 500 : 180);
+      e.active = false;
+    });
+    pools.hazards.clear();
+    if (state.boss && !state.boss.dying) {
+      const ultMul = getUltDmgMul(state);
+      state.boss.shield = 0;
+      state.boss.hp -= Math.round(state.boss.maxHp * 0.09 * ultMul);
+      state.boss.stunTimer = 2.2;
+      state.boss.hitFlash = 0.35;
+    }
+  }
+}
+
+export function damagePlayer(
+  state: GameState,
+  pools: GamePools,
+  onGameOver: () => void
+): void {
+  const p = state.player;
+  const defLv = saveSys.getUpg('def');
+  const dodgeRate = defLv * 0.03 + (state.selectedShip === 'emerald' ? 0.12 : 0);
+  if (dodgeRate > 0 && Math.random() < dodgeRate) {
+    p.invuln = 0.9;
+    audioSys.shieldBlock();
+    spawnExplosion(pools, p.x, p.y, 10, '#4ade80', 150);
+    spawnFloatText(pools, p.x, p.y - 16, '🛡 格擋!', '#4ade80');
+    showBanner(state, '🛡 力場防禦格擋傷害！');
+    return;
+  }
+  p.hp--;
+  state.stageTookDamage = true;
+  p.invuln = 2.0 + defLv * 0.1;
+  state.shake = 12;
+  state.combo = 0;
+  state.comboTimer = 0;
+  audioSys.explosion(true);
+  spawnExplosion(pools, p.x, p.y, 16, '#38bdf8', 200);
+  if (p.hp <= 0) {
+    onGameOver();
+  }
+}
+
+export function updateActiveUlt(
+  state: GameState,
+  pools: GamePools,
+  dt: number,
+  onUltChanged: () => void
+): void {
+  const u = state.ultActive;
+  if (!u) return;
+  const p = state.player;
+
+  if (u.type === 'nuke') {
+    if (u.delay > 0) u.delay = Math.max(0, u.delay - dt);
+    if (u.delay <= 0) {
+      if (!u.exploded) {
+        u.exploded = true;
+        state.shake = 18;
+        pools.eBullets.clear();
+        pools.hazards.clear();
+        pools.enemies.forEachActive((e) => {
+          spawnExplosion(pools, e.x, e.y, e.sizeClass === 'medium' ? 20 : 12, '#fbbf24', 220);
+          addScore(state, e.sizeClass === 'medium' ? 500 : 150);
+          e.active = false;
+        });
+        if (state.boss && !state.boss.dying) {
+          state.boss.shield = 0;
+          applyDamageToBoss(state, 115 * getUltDmgMul(state), true);
+          state.boss.hitFlash = 0.28;
+        }
+      }
+      u.r += 1600 * dt;
+      if (u.r >= u.maxR) state.ultActive = null;
+    }
+  } else if (u.type === 'beam') {
+    u.timer -= dt;
+    state.shake = 6;
+    const beamHalfH = 85;
+    pools.eBullets.forEachActive((b) => {
+      if (b.x > p.x && Math.abs(b.y - p.y) < beamHalfH + 15) {
+        spawnExplosion(pools, b.x, b.y, 2, '#7dd3fc', 80);
+        b.active = false;
+      }
+    });
+    u.tickCd -= dt;
+    if (u.tickCd <= 0) {
+      u.tickCd = 0.08;
+      pools.enemies.forEachActive((e) => {
+        if (e.x > p.x && Math.abs(e.y - p.y) < beamHalfH + e.h * 0.5) {
+          applyDamageToEnemy(state, pools, e, 14, 0, 0, onUltChanged);
+        }
+      });
+      if (
+        state.boss &&
+        !state.boss.dying &&
+        state.boss.x > p.x &&
+        Math.abs(state.boss.y - p.y) < beamHalfH + state.boss.h * 0.5
+      ) {
+        applyDamageToBoss(state, 1.35 * getUltDmgMul(state), true);
+      }
+    }
+    if (u.timer <= 0) state.ultActive = null;
+  } else if (u.type === 'emp') {
+    u.timer -= dt;
+    u.r += 1400 * dt;
+    if (u.timer <= 0) state.ultActive = null;
+  }
+}
+
+export function updatePlayerBullets(
+  state: GameState,
+  pools: GamePools,
+  dt: number,
+  onUltChanged: () => void
+): void {
+  const p = state.player;
+  pools.pBullets.forEachActive((b) => {
+    b.life -= dt;
+    if (b.type === 'missile') {
+      let target: { x: number; y: number } | null = null;
+      let minD = 999999;
+      pools.enemies.forEachActive((e) => {
+        const d = (e.x - b.x) ** 2 + (e.y - b.y) ** 2;
+        if (d < minD) {
+          minD = d;
+          target = e;
+        }
+      });
+      if (state.boss && !state.boss.dying) {
+        const d = (state.boss.x - b.x) ** 2 + (state.boss.y - b.y) ** 2;
+        if (d < minD) target = state.boss;
+      }
+      if (target) {
+        const ang = Math.atan2(target.y - b.y, target.x - b.x);
+        b.vx += Math.cos(ang) * 1450 * dt;
+        b.vy += Math.sin(ang) * 1450 * dt;
+        const mag = Math.hypot(b.vx, b.vy);
+        if (mag > 580) {
+          b.vx = (b.vx / mag) * 580;
+          b.vy = (b.vy / mag) * 580;
+        }
+      }
+    }
+
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    if (b.x > CANVAS_W + 40 || b.x < -40 || b.y < -40 || b.y > CANVAS_H + 40 || b.life <= 0) {
+      b.active = false;
+      return;
+    }
+
+    const triggerAoE = (cx: number, cy: number): void => {
+      if (b.aoe <= 0) return;
+      spawnShockwave(pools, cx, cy, b.aoe, b.color);
+      spawnExplosion(pools, cx, cy, 12, b.color, 190);
+      audioSys.explosion(b.type === 'nuke_m');
+      pools.enemies.forEachActive((other) => {
+        if (Math.hypot(other.x - cx, other.y - cy) < b.aoe) {
+          applyDamageToEnemy(state, pools, other, b.dmg * 0.65, b.burn, 0, onUltChanged);
+        }
+      });
+      if (
+        state.boss &&
+        !state.boss.dying &&
+        Math.hypot(state.boss.x - cx, state.boss.y - cy) < b.aoe + 75
+      ) {
+        applyDamageToBoss(state, b.dmg * 0.55);
+      }
+    };
+
+    pools.enemies.forEachActive((e) => {
+      if (!b.active) return;
+      if (b.pierce && b.hitIds && b.hitIds.has(e.id)) return;
+      const hitW = e.w * 0.55 + (b.type === 'wave' ? 10 : 0);
+      const hitH = e.h * 0.55 + (b.type === 'wave' ? b.r : b.r * 0.5);
+      if (Math.abs(b.x - e.x) < hitW && Math.abs(b.y - e.y) < hitH) {
+        const isPointBlank = b.type === 'vulcan' && Math.hypot(e.x - p.x, e.y - p.y) < 175;
+        applyDamageToEnemy(
+          state,
+          pools,
+          e,
+          isPointBlank ? b.dmg * 1.45 : b.dmg,
+          b.burn,
+          0,
+          onUltChanged
+        );
+        if (isPointBlank && state.floatCd <= 0) {
+          spawnFloatText(pools, e.x, e.y, 'CRIT!', '#fb923c');
+          state.floatCd = 0.14;
+        }
+        if (b.pierce) {
+          b.hitIds?.add(e.id);
+          spawnExplosion(pools, e.x, e.y, 2, b.color, 90);
+        } else {
+          b.active = false;
+          if (b.aoe > 0) triggerAoE(b.x, b.y);
+          else
+            spawnExplosion(
+              pools,
+              b.x,
+              b.y,
+              isPointBlank ? 5 : 3,
+              isPointBlank ? '#f97316' : b.color,
+              95
+            );
+        }
+      }
+    });
+
+    // 命中發光毒孢
+    if (b.active) {
+      pools.hazards.forEachActive((h) => {
+        if (!b.active || h.type !== 'spore') return;
+        if (Math.hypot(b.x - h.x, b.y - h.y) < 20 + b.r) {
+          h.hp -= b.dmg;
+          h.hitFlash = 0.08;
+          if (!b.pierce) b.active = false;
+          if (h.hp <= 0) {
+            h.active = false;
+            spawnExplosion(pools, h.x, h.y, 10, '#4ade80', 140);
+            audioSys.explosion(false);
+            addScore(state, 220);
+            addUltCharge(state, 5, onUltChanged);
+          } else {
+            audioSys.hit();
+          }
+        }
+      });
+    }
+
+    // 綠・重裝波動砲特性：震碎前方小型敵彈
+    if (b.active && b.type === 'wave') {
+      pools.eBullets.forEachActive((eb) => {
+        if (eb.r <= 6.8 && Math.abs(eb.x - b.x) < 16 && Math.abs(eb.y - b.y) < b.r * 0.78) {
+          eb.active = false;
+          spawnExplosion(pools, eb.x, eb.y, 2, '#4ade80', 80);
+        }
+      });
+    }
+
+    if (b.active && state.boss && !state.boss.dying) {
+      const bs = state.boss;
+      if (!(b.pierce && b.hitIds && b.hitIds.has('BOSS'))) {
+        const hitH = bs.h * 0.48 + (b.type === 'wave' ? b.r : 0);
+        if (Math.abs(b.x - bs.x) < bs.w * 0.48 && Math.abs(b.y - bs.y) < hitH) {
+          const isPointBlank = b.type === 'vulcan' && Math.hypot(bs.x - p.x, bs.y - p.y) < 210;
+          applyDamageToBoss(
+            state,
+            isPointBlank ? b.dmg * 1.45 : b.dmg,
+            false,
+            b.pierceDef || 0
+          );
+          if (state.floatCd <= 0) {
+            if (isPointBlank) {
+              spawnFloatText(pools, b.x, b.y, 'CRIT!', '#fb923c');
+              state.floatCd = 0.16;
+            } else if (b.pierceDef >= 0.3) {
+              spawnFloatText(pools, b.x, b.y, '破甲!', '#38bdf8');
+              state.floatCd = 0.22;
+            }
+          }
+          if (b.pierce) {
+            b.hitIds?.add('BOSS');
+            spawnExplosion(pools, b.x, b.y, 2, b.color, 100);
+          } else {
+            b.active = false;
+            if (b.aoe > 0) triggerAoE(b.x, b.y);
+            else spawnExplosion(pools, b.x, b.y, 3, b.color, 100);
+          }
+        }
+      }
+    }
+  });
+}
+
+export function updateEnemyBullets(
+  state: GameState,
+  pools: GamePools,
+  dt: number,
+  onPlayerDamage: () => void,
+  onUltChanged: () => void
+): void {
+  const p = state.player;
+  const orbitPods = p.secondary === 'orbit' ? getOrbitPodPositions(state) : [];
+  const coreHitR = state.selectedShip === 'valkyrie' ? 3.1 : 3.8;
+
+  pools.eBullets.forEachActive((b) => {
+    b.age += dt;
+    if (b.splitTimer > 0) {
+      b.splitTimer -= dt;
+      if (b.splitTimer <= 0) {
+        b.active = false;
+        spawnExplosion(pools, b.x, b.y, 5, '#7dd3fc', 110);
+        const sSpd = 240 * state.diff.bulletSpeedMul;
+        [-0.6, -0.2, 0.2, 0.6].forEach((da) => {
+          const a = Math.PI + da;
+          pools.eBullets.spawn((nb) => {
+            nb.x = b.x;
+            nb.y = b.y;
+            nb.vx = Math.cos(a) * sSpd;
+            nb.vy = Math.sin(a) * sSpd;
+            nb.r = 5.5;
+            nb.color = '#38bdf8';
+            nb.shape = 'orb';
+            nb.grazed = false;
+            nb.waveAmp = 0;
+            nb.waveFreq = 0;
+            nb.baseVy = 0;
+            nb.age = 0;
+            nb.splitTimer = 0;
+          });
+        });
+        return;
+      }
+    }
+
+    b.x += b.vx * dt;
+    if (b.waveAmp > 0) b.y += (b.baseVy + Math.sin(b.age * b.waveFreq) * b.waveAmp) * dt;
+    else b.y += b.vy * dt;
+
+    if (b.shape === 'star') b.rot += dt * 7;
+    if (b.x < -25 || b.x > CANVAS_W + 25 || b.y < -25 || b.y > CANVAS_H + 25) {
+      b.active = false;
+      return;
+    }
+
+    if (orbitPods.length > 0) {
+      for (const pod of orbitPods) {
+        if (Math.hypot(b.x - pod.x, b.y - pod.y) < b.r + 12) {
+          b.active = false;
+          spawnExplosion(pools, b.x, b.y, 4, '#4ade80', 100);
+          audioSys.shieldBlock();
+          return;
+        }
+      }
+    }
+
+    if (p.invuln <= 0) {
+      const dist = Math.hypot(b.x - p.x, b.y - p.y);
+      if (dist < b.r + coreHitR) {
+        b.active = false;
+        onPlayerDamage();
+      } else if (!b.grazed && dist < getGrazeRadius(b.r)) {
+        triggerBulletGraze(state, pools, b, onUltChanged);
+      }
+    }
+  });
+}
+
+export function updateItems(
+  state: GameState,
+  pools: GamePools,
+  dt: number,
+  onSyncArmory: () => void,
+  onUltChanged: () => void
+): void {
+  const p = state.player;
+  pools.items.forEachActive((it) => {
+    it.t += dt;
+    const dist = Math.hypot(p.x - it.x, p.y - it.y);
+    if (it.type === 'C') {
+      const ang = Math.atan2(p.y - it.y, p.x - it.x);
+      it.x += Math.cos(ang) * 480 * dt;
+      it.y += Math.sin(ang) * 480 * dt;
+    } else {
+      if (dist < 105) {
+        const ang = Math.atan2(p.y - it.y, p.x - it.x);
+        it.x += Math.cos(ang) * 170 * dt;
+        it.y += Math.sin(ang) * 170 * dt;
+      } else {
+        it.x += it.vx * dt;
+        it.y += Math.sin(it.t * 2.5) * 26 * dt;
+      }
+      it.y = Math.max(35, Math.min(CANVAS_H - 35, it.y));
+      if (it.type === 'W' || it.type === 'S') {
+        it.cycleTimer -= dt;
+        if (it.cycleTimer <= 0) {
+          it.cycleTimer = 3.6;
+          it.subIdx = (it.subIdx + 1) % 5;
+        }
+      }
+    }
+
+    if (it.x < -30) {
+      it.active = false;
+      return;
+    }
+
+    if (dist < 44) {
+      it.active = false;
+      audioSys.powerup();
+      if (it.type === 'C') {
+        addScore(state, 120);
+      } else if (it.type === 'W') {
+        const wId = PRIMARY_ORDER[it.subIdx];
+        if (p.primary === wId) {
+          p.weaponLv = Math.min(5, p.weaponLv + 1);
+          showBanner(
+            state,
+            `${PRIMARY_WEAPONS[wId].name} 強化至 Lv.${p.weaponLv}（火力＋射速 UP！）`
+          );
+        } else {
+          p.primary = wId;
+          showBanner(state, `切換主武：${PRIMARY_WEAPONS[wId].name} (保留 Lv.${p.weaponLv})`);
+        }
+        addScore(state, 250);
+        onSyncArmory();
+      } else if (it.type === 'S') {
+        const sId = SECONDARY_ORDER[it.subIdx];
+        p.secondary = sId;
+        showBanner(state, `裝備次武：${SECONDARY_WEAPONS[sId].name}！`);
+        addScore(state, 250);
+        onSyncArmory();
+      } else if (it.type === 'B') {
+        addUltCharge(state, 55, onUltChanged);
+        addScore(state, 200);
+      } else if (it.type === 'H') {
+        p.hp = Math.min(p.maxHp, p.hp + 1);
+        showBanner(state, '護盾修復 +1');
+        addScore(state, 200);
+      }
+    }
+  });
+}

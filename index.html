@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>雷電：蒼穹風暴 (Vite + TypeScript Neon Edition)</title>
+</head>
+<body>
+
+<div id="portrait-hint">
+  <div class="icon">📱🔄</div>
+  <h2 style="margin-bottom:10px; color:#38bdf8;">請將手機橫放</h2>
+  <p style="color:#94a3b8; font-size:14px; line-height:1.6;">
+    本遊戲為 2D 橫向卷軸射擊遊戲<br />請開啟手機「自動旋轉」並橫向持握即可開始！
+  </p>
+  <button id="btn-portrait-dismiss" class="btn" style="margin-top:20px;">仍要直立試玩</button>
+</div>
+
+<div id="game-container">
+  <canvas id="gameCanvas" width="960" height="540"></canvas>
+
+  <!-- In-game HUD Controls -->
+  <div id="hud-controls" class="hidden">
+    <button id="btn-armory" class="hud-btn">🧪 武器/選關</button>
+    <button id="btn-pause" class="hud-btn">暫停</button>
+    <button id="btn-mute" class="hud-btn">🔊 音樂</button>
+
+    <div id="armory-panel" class="hidden">
+      <div class="armory-row">
+        <div class="armory-title">
+          <span>5 種主要武器</span>
+          <span>
+            <button class="w-btn" id="armory-lv-1">Lv1</button>
+            <button class="w-btn" id="armory-lv-3">Lv3</button>
+            <button class="w-btn" id="armory-lv-5">Lv5滿</button>
+          </span>
+        </div>
+        <div class="armory-grid" id="armory-primary"></div>
+      </div>
+      <div class="armory-row">
+        <div class="armory-title"><span>5 種次要武器</span></div>
+        <div class="armory-grid" id="armory-secondary"></div>
+      </div>
+      <div class="armory-row">
+        <div class="armory-title">
+          <span>3 種大絕招</span>
+          <span>
+            <button class="w-btn" id="armory-refill-ult" style="border-color:#f59e0b;color:#fde68a;">⚡ 補滿3顆</button>
+            <button class="w-btn" id="armory-jump-boss" style="border-color:#ef4444;color:#fca5a5;">💀 直衝本關魔王</button>
+          </span>
+        </div>
+        <div class="armory-grid" id="armory-ult"></div>
+      </div>
+      <div class="armory-row">
+        <div class="armory-title"><span>跳轉測試關卡 (全 20 大獨立主題場景＋魔王)</span></div>
+        <div class="armory-grid" id="armory-stages"></div>
+      </div>
+    </div>
+
+    <button id="btn-ult-cycle">切換大絕</button>
+    <button id="btn-ult">
+      <div id="ult-label">軌道核爆</div>
+      <span id="ult-count">x1 (0%)</span>
+    </button>
+  </div>
+
+  <!-- Start Screen -->
+  <div id="screen-start" class="overlay">
+    <h1>雷電：蒼穹風暴</h1>
+    <div class="subtitle">v14.1 Modular Neon Edition — 5戰機 × 20關卡 × 4血條魔王 × 10段機庫</div>
+    <div style="display:flex;gap:12px;align-items:center;justify-content:center;margin-bottom:6px;flex-wrap:wrap;">
+      <span id="start-highscore" style="font-size:12px;color:#fbbf24;font-weight:bold;">🏆 歷史最高分：0</span>
+      <span id="start-coins" style="font-size:12px;color:#fde047;font-weight:bold;">🪙 金幣：0</span>
+      <button id="btn-open-hangar-start" class="chip-btn active" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>
+    </div>
+
+    <div class="section-label">1. 選擇出擊戰機 (含 3 架難度通關解鎖隱藏機)</div>
+    <div class="ship-group" id="ship-select-group"></div>
+
+    <div class="section-label">2. 選擇出擊關卡 (每關皆有獨立背景與主題敵機)</div>
+    <div class="chip-row" id="start-stage-row"></div>
+
+    <div class="section-label">3. 選擇初始大絕招</div>
+    <div class="chip-row">
+      <button id="start-ult-nuke" class="chip-btn active">☢ 軌道核爆</button>
+      <button id="start-ult-beam" class="chip-btn">⚡ 極光殲滅砲</button>
+      <button id="start-ult-emp" class="chip-btn">🌀 時空電磁風暴</button>
+    </div>
+
+    <div class="section-label">4. 選擇難度立即出擊</div>
+    <div class="diff-group">
+      <button id="btn-diff-easy" class="btn btn-easy">
+        簡單模式
+        <small>6格護盾・彈速溫和・輕鬆通關</small>
+      </button>
+      <button id="btn-diff-normal" class="btn btn-normal">
+        普通模式 (推薦)
+        <small>5格護盾・平衡彈幕・推薦</small>
+      </button>
+      <button id="btn-diff-hell" class="btn btn-hell">
+        地獄模式
+        <small>3格護盾・高密高速彈幕</small>
+      </button>
+    </div>
+  </div>
+
+  <!-- Stage Clear / Game Over Screen -->
+  <div id="screen-end" class="overlay hidden">
+    <h1 id="end-title">STAGE 1 CLEAR!</h1>
+    <div id="end-stats" class="subtitle" style="font-size:16px; line-height:1.8; color:#e2e8f0; margin-bottom:14px;"></div>
+    <div class="diff-group" id="end-actions"></div>
+  </div>
+</div>
+
+<!-- Hangar Upgrade Screen -->
+<div id="screen-hangar" class="overlay hidden">
+  <div class="hangar-box">
+    <div class="hangar-header">
+      <div>
+        <h2 style="color:#fbbf24;font-size:18px;letter-spacing:1px;">🔧 戰機改裝機庫 (10段精密強化)</h2>
+        <small style="color:#94a3b8;font-size:11px;">每 350 戰鬥分數 ＝ 1 🪙金幣（階梯式高階改造，永久存檔生效）</small>
+      </div>
+      <div id="hangar-coins" style="font-size:16px;font-weight:bold;color:#fde047;">🪙 0</div>
+    </div>
+    <div id="hangar-stats-bar" style="background:rgba(15,23,42,0.85);border:1px solid #38bdf8;border-radius:8px;padding:7px 10px;margin-bottom:8px;font-size:11.5px;color:#e0f2fe;line-height:1.5;"></div>
+    <div id="hangar-list"></div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;">
+      <button class="btn btn-normal" id="hangar-close-btn">完成改裝並返回</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

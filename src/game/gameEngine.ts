@@ -1,0 +1,492 @@
+import { CANVAS_H, CANVAS_W, DIFFICULTY } from '../config/constants';
+import { SHIPS } from '../config/ships';
+import { STAGES } from '../config/stages';
+import { PRIMARY_WEAPONS, SECONDARY_WEAPONS, ULTIMATES, ULT_ORDER } from '../config/weapons';
+import { updateBoss } from '../entities/boss';
+import { updateEnemies } from '../entities/enemy';
+import {
+  damagePlayer,
+  firePrimaryWeapon,
+  fireSecondaryWeapon,
+  triggerUlt,
+  updateActiveUlt,
+  updateEnemyBullets,
+  updateItems,
+  updatePlayerBullets,
+} from '../entities/player';
+import { createGamePools, type GamePools } from '../entities/pools';
+import { GameRenderer } from '../renderer/renderer';
+import { audioSys } from '../systems/audioSystem';
+import { updateGrazeFeverTimers } from '../systems/grazeFeverSystem';
+import { InputSystem } from '../systems/inputSystem';
+import { saveSys } from '../systems/saveSystem';
+import { updateCurrentStage, updateHazards, updateStageHazards } from '../systems/stageSystem';
+import {
+  createBackgroundProps,
+  createInitialGameState,
+  currentStage,
+  showBanner,
+  type BackgroundProps,
+  type GameState,
+} from './gameState';
+import type {
+  DifficultyKey,
+  PrimaryWeaponId,
+  SecondaryWeaponId,
+  ShipId,
+  StageRank,
+  UltId,
+} from './types';
+
+export interface StageClearSummary {
+  stageId: number;
+  stageName: string;
+  nextStageName: string | null;
+  bossName: string;
+  isFinal: boolean;
+  score: number;
+  earnedCoins: number;
+  totalCoins: number;
+  bonusTags: string[];
+  rank: StageRank;
+  unlockedShipName: string | null;
+}
+
+export interface GameOverSummary {
+  stageId: number;
+  stageName: string;
+  diffName: string;
+  score: number;
+  earnedCoins: number;
+  totalCoins: number;
+}
+
+export interface EngineUIHooks {
+  onStageLoaded: () => void;
+  onSyncArmory: () => void;
+  onUpdateUltBtn: () => void;
+  onStageClear: (summary: StageClearSummary) => void;
+  onGameOver: (summary: GameOverSummary) => void;
+  onPauseChanged: (paused: boolean) => void;
+}
+
+export class GameEngine {
+  readonly state: GameState = createInitialGameState();
+  readonly pools: GamePools = createGamePools();
+  readonly bg: BackgroundProps = createBackgroundProps();
+  readonly renderer: GameRenderer;
+  readonly input: InputSystem;
+
+  private lastTime = performance.now();
+  private rafId: number | null = null;
+  private hooks: EngineUIHooks | null = null;
+
+  constructor(canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Unable to acquire 2D canvas rendering context');
+    }
+    this.renderer = new GameRenderer(ctx);
+    this.input = new InputSystem(canvas, this.state, {
+      onTriggerUlt: () => this.triggerPlayerUlt(),
+      onAutoPause: () => this.autoPauseGame(),
+    });
+  }
+
+  attachUIHooks(hooks: EngineUIHooks): void {
+    this.hooks = hooks;
+  }
+
+  startLoop(): void {
+    if (this.rafId !== null) return;
+    this.lastTime = performance.now();
+    const tick = (now: number) => {
+      this.rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+      this.lastTime = now;
+      try {
+        this.update(dt);
+        this.renderer.draw(this.state, this.pools, this.bg);
+      } catch (err) {
+        console.error('Game loop error:', err);
+      }
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  selectShip(id: ShipId): boolean {
+    if (!saveSys.isShipUnlocked(id)) return false;
+    this.state.selectedShip = id;
+    return true;
+  }
+
+  selectStartUlt(ultId: UltId): void {
+    this.state.selectedStartUlt = ultId;
+  }
+
+  selectStartStage(stageId: number): void {
+    this.state.selectedStartStage = stageId;
+  }
+
+  startGame(diffKey: DifficultyKey): void {
+    audioSys.init();
+    this.state.diffKey = diffKey;
+    this.state.diff = DIFFICULTY[diffKey];
+    this.loadStage(this.state.selectedStartStage - 1, false);
+  }
+
+  loadStage(idx: number, keepPlayer = false): void {
+    const s = this.state;
+    s.stageIdx = Math.max(0, Math.min(STAGES.length - 1, idx));
+    const st = currentStage(s);
+    s.running = true;
+    s.paused = false;
+    s.stageElapsed = 0;
+    s.wave = 1;
+    s.waveTimer = 0;
+    s.stageScoreStart = keepPlayer ? s.score : 0;
+    s.stageTookDamage = false;
+    s.stageGrazeCount = 0;
+    s.waveSubTimer = 0.5;
+    s.midEventDone = false;
+    s.hazardCd = 3.2;
+    s.skyPhase = 0;
+    s.lightningAlpha = 0;
+    s.warningTimer = 0;
+    s.shake = 0;
+    s.ultActive = null;
+    s.boss = null;
+    s.lightningArcs = [];
+    s.scheduledEvents = [];
+
+    const shipBonusHp = s.selectedShip === 'seraph' ? 2 : s.selectedShip === 'crimson' ? 1 : 0;
+    const shipMaxHp = s.diff.maxHp + shipBonusHp + Math.floor(saveSys.getUpg('hp') / 2);
+
+    if (!keepPlayer) {
+      s.time = 0;
+      s.score = 0;
+      s.combo = 0;
+      s.comboTimer = 0;
+      s.grazeCount = 0;
+      s.feverTimer = 0;
+      const sCfg = SHIPS[s.selectedShip] || SHIPS.valkyrie;
+      s.player = {
+        x: 140,
+        y: CANVAS_H / 2,
+        prevY: CANVAS_H / 2,
+        bank: 0,
+        hp: shipMaxHp,
+        maxHp: shipMaxHp,
+        invuln: 1.0,
+        primary: sCfg.primary,
+        weaponLv: 1,
+        secondary: sCfg.secondary,
+        ultType: s.selectedStartUlt,
+        ultStocks: s.selectedShip === 'violet' ? 2 : 1,
+        maxUltStocks: 3,
+        ultCharge: 0,
+        shootCd: 0,
+        subCd: 0.3,
+        orbitAngle: 0,
+      };
+    } else {
+      s.player.maxHp = shipMaxHp;
+      const healAmt = s.diffKey === 'hell' ? 1 : 2;
+      s.player.hp = Math.min(shipMaxHp, s.player.hp + healAmt);
+      s.player.ultStocks = Math.min(s.player.maxUltStocks, s.player.ultStocks + 1);
+      s.player.invuln = 1.5;
+      if (s.selectedShip === 'seraph') s.feverTimer = 8.0;
+    }
+
+    this.pools.clearAll();
+    showBanner(s, `STAGE ${st.id}：${st.name} — 出擊！`);
+    this.hooks?.onStageLoaded();
+    this.hooks?.onSyncArmory();
+    audioSys.startBgm('normal', s.stageIdx, () => s.running && !s.paused);
+  }
+
+  togglePause(): boolean {
+    this.state.paused = !this.state.paused;
+    this.hooks?.onPauseChanged(this.state.paused);
+    return this.state.paused;
+  }
+
+  autoPauseGame(): void {
+    this.input.resetPointer();
+    if (this.state.running && !this.state.paused) {
+      this.state.paused = true;
+      this.hooks?.onPauseChanged(true);
+    }
+  }
+
+  triggerPlayerUlt(): void {
+    if (!this.state.running || this.state.paused) return;
+    triggerUlt(this.state, this.pools, () => this.hooks?.onUpdateUltBtn());
+  }
+
+  cycleUlt(): void {
+    if (!this.state.running) return;
+    const idx = (ULT_ORDER.indexOf(this.state.player.ultType) + 1) % ULT_ORDER.length;
+    this.setUltTest(ULT_ORDER[idx]);
+  }
+
+  setPrimaryTest(id: PrimaryWeaponId): void {
+    this.state.player.primary = id;
+    showBanner(this.state, `切換主武：${PRIMARY_WEAPONS[id].name} Lv.${this.state.player.weaponLv}`);
+    this.hooks?.onSyncArmory();
+  }
+
+  setSecondaryTest(id: SecondaryWeaponId): void {
+    this.state.player.secondary = id;
+    showBanner(this.state, `切換次武：${SECONDARY_WEAPONS[id].name}`);
+    this.hooks?.onSyncArmory();
+  }
+
+  setUltTest(id: UltId): void {
+    this.state.player.ultType = id;
+    showBanner(this.state, `切換大絕：${ULTIMATES[id].name}`);
+    this.hooks?.onSyncArmory();
+  }
+
+  setWeaponLv(lv: number): void {
+    this.state.player.weaponLv = lv;
+    showBanner(this.state, `主武等級設定為 Lv.${lv}`);
+    this.hooks?.onSyncArmory();
+  }
+
+  refillUltTest(): void {
+    this.state.player.ultStocks = this.state.player.maxUltStocks;
+    this.state.player.ultCharge = 0;
+    audioSys.powerup();
+    this.hooks?.onSyncArmory();
+  }
+
+  jumpToBossTest(): void {
+    if (this.state.boss) return;
+    this.pools.enemies.clear();
+    this.pools.eBullets.clear();
+    this.pools.hazards.clear();
+    this.state.scheduledEvents = [];
+    this.state.stageElapsed = currentStage(this.state).duration;
+    this.state.wave = 5;
+    this.state.warningTimer = 1.6;
+    audioSys.playTone(440, 220, 0.35, 'sawtooth', 0.14);
+  }
+
+  private handlePlayerDamage = (): void => {
+    damagePlayer(this.state, this.pools, () => this.onGameOver());
+  };
+
+  private handleUltChanged = (): void => {
+    this.hooks?.onUpdateUltBtn();
+  };
+
+  private handleSyncArmory = (): void => {
+    this.hooks?.onSyncArmory();
+  };
+
+  private onStageClear(): void {
+    const s = this.state;
+    s.running = false;
+    s.scheduledEvents = [];
+    audioSys.stopBgm();
+    saveSys.recordScore(s.score);
+
+    const st = currentStage(s);
+    const isFinal = s.stageIdx >= STAGES.length - 1;
+    const stagePts = Math.max(0, s.score - s.stageScoreStart);
+    let earnedCoins = Math.max(10, Math.floor(stagePts / 350));
+    const bonusTags: string[] = [];
+    if (!s.stageTookDamage) {
+      const b = Math.round(earnedCoins * 0.4);
+      earnedCoins += b;
+      bonusTags.push('無傷+40%');
+    }
+    if (s.stageGrazeCount >= 25) {
+      earnedCoins += 15;
+      bonusTags.push('擦彈達人+15🪙');
+    }
+    saveSys.addCoins(earnedCoins);
+
+    let unlockedShipName: string | null = null;
+    if (isFinal) {
+      const newlyUnlocked = saveSys.markDiffCleared(s.diffKey);
+      if (newlyUnlocked) {
+        unlockedShipName =
+          s.diffKey === 'easy'
+            ? '翠綠幽靈'
+            : s.diffKey === 'normal'
+              ? '紫電雷神'
+              : '黃金女武神';
+      }
+    }
+
+    const rank: StageRank =
+      s.player.hp >= s.player.maxHp ? 'S' : s.player.hp >= 2 ? 'A' : 'B';
+    saveSys.recordScore(s.score);
+    saveSys.recordRank(st.id, rank);
+
+    this.hooks?.onStageClear({
+      stageId: st.id,
+      stageName: st.name,
+      nextStageName: isFinal ? null : STAGES[s.stageIdx + 1].name,
+      bossName: st.boss.name,
+      isFinal,
+      score: s.score,
+      earnedCoins,
+      totalCoins: saveSys.data.coins,
+      bonusTags,
+      rank,
+      unlockedShipName,
+    });
+  }
+
+  private onGameOver(): void {
+    const s = this.state;
+    s.running = false;
+    s.scheduledEvents = [];
+    audioSys.stopBgm();
+    saveSys.recordScore(s.score);
+
+    const st = currentStage(s);
+    const stagePts = Math.max(0, s.score - s.stageScoreStart);
+    const earnedCoins = Math.floor(stagePts / 600);
+    saveSys.addCoins(earnedCoins);
+
+    this.hooks?.onGameOver({
+      stageId: st.id,
+      stageName: st.name,
+      diffName: s.diff.name,
+      score: s.score,
+      earnedCoins,
+      totalCoins: saveSys.data.coins,
+    });
+  }
+
+  private update(dt: number): void {
+    const s = this.state;
+    if (!s.running || s.paused) return;
+
+    s.time += dt;
+    if (s.shake > 0) s.shake = Math.max(0, s.shake - dt * 28);
+    if (s.bannerTimer > 0) s.bannerTimer -= dt;
+    if (s.floatCd > 0) s.floatCd -= dt;
+    updateGrazeFeverTimers(s, dt);
+
+    // 遊戲內排程事件
+    for (let i = s.scheduledEvents.length - 1; i >= 0; i--) {
+      s.scheduledEvents[i].t -= dt;
+      if (s.scheduledEvents[i].t <= 0) {
+        const ev = s.scheduledEvents.splice(i, 1)[0];
+        ev.fn();
+      }
+    }
+
+    const targetSky = s.boss || s.wave === 5 ? 1 : 0;
+    s.skyPhase += (targetSky - s.skyPhase) * Math.min(1, dt * 0.8);
+    if (s.skyPhase > 0.7 && Math.random() < 0.007) s.lightningAlpha = 0.28;
+    if (s.lightningAlpha > 0) s.lightningAlpha = Math.max(0, s.lightningAlpha - dt * 1.8);
+
+    const p = s.player;
+    if (p.invuln > 0) p.invuln -= dt;
+    p.orbitAngle += dt * 3.6;
+
+    const kSpd = 380 * (1 + saveSys.getUpg('spd') * 0.04);
+    const keys = this.input.keys;
+    if (keys['ArrowLeft'] || keys['KeyA']) p.x -= kSpd * dt;
+    if (keys['ArrowRight'] || keys['KeyD']) p.x += kSpd * dt;
+    if (keys['ArrowUp'] || keys['KeyW']) p.y -= kSpd * dt;
+    if (keys['ArrowDown'] || keys['KeyS']) p.y += kSpd * dt;
+    p.x = Math.max(28, Math.min(CANVAS_W - 40, p.x));
+    p.y = Math.max(26, Math.min(CANVAS_H - 26, p.y));
+
+    const vyEst = (p.y - p.prevY) / Math.max(0.001, dt);
+    p.bank += (Math.max(-1, Math.min(1, vyEst / 260)) - p.bank) * Math.min(1, dt * 12);
+    p.prevY = p.y;
+
+    const feverMul =
+      (s.feverTimer > 0 ? 1.32 : 1.0) * (s.selectedShip === 'emerald' ? 1.18 : 1.0);
+    p.shootCd -= dt * feverMul;
+    if (p.shootCd <= 0) p.shootCd = firePrimaryWeapon(s, this.pools, this.handleUltChanged);
+    p.subCd -= dt;
+    if (p.subCd <= 0) p.subCd = fireSecondaryWeapon(s, this.pools);
+
+    for (let i = s.lightningArcs.length - 1; i >= 0; i--) {
+      s.lightningArcs[i].life -= dt;
+      if (s.lightningArcs[i].life <= 0) s.lightningArcs.splice(i, 1);
+    }
+
+    // Parallax background props
+    for (const star of this.bg.stars) {
+      star.x -= star.speed * dt;
+      if (star.x < 0) {
+        star.x = CANVAS_W;
+        star.y = Math.random() * CANVAS_H;
+      }
+    }
+    for (const st of this.bg.structures) {
+      st.x -= st.speed * dt;
+      if (st.x + st.w < -20) st.x = CANVAS_W + 40;
+    }
+    for (const cl of this.bg.clouds) {
+      cl.x -= cl.speed * dt;
+      if (cl.x + cl.w < -40) cl.x = CANVAS_W + 40;
+    }
+    for (const em of this.bg.embers) {
+      em.x += em.vx * dt;
+      em.y += em.vy * dt;
+      if (em.y < -10 || em.x < -10) {
+        em.x = Math.random() * (CANVAS_W + 120);
+        em.y = CANVAS_H + 10;
+      }
+    }
+    for (const wl of this.bg.windLines) {
+      wl.x -= wl.speed * dt;
+      if (wl.x + wl.len < 0) {
+        wl.x = CANVAS_W + Math.random() * 120;
+        wl.y = Math.random() * CANVAS_H;
+      }
+    }
+
+    updateCurrentStage(s, this.pools, dt);
+    updateStageHazards(s, this.pools, dt);
+    updateHazards(s, this.pools, dt, this.handlePlayerDamage);
+    updateActiveUlt(s, this.pools, dt, this.handleUltChanged);
+    updatePlayerBullets(s, this.pools, dt, this.handleUltChanged);
+    updateEnemies(s, this.pools, dt, this.handlePlayerDamage, this.handleUltChanged);
+    updateBoss(s, this.pools, dt, this.handlePlayerDamage, () => this.onStageClear());
+    updateEnemyBullets(s, this.pools, dt, this.handlePlayerDamage, this.handleUltChanged);
+    updateItems(s, this.pools, dt, this.handleSyncArmory, this.handleUltChanged);
+
+    // Pooled VFX updates
+    this.pools.particles.forEachActive((pt) => {
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        pt.active = false;
+        return;
+      }
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      // Subtle aerodynamic drag for punchy arcade explosions
+      const drag = Math.max(0, 1 - dt * 2.2);
+      pt.vx *= drag;
+      pt.vy *= drag;
+    });
+    this.pools.shockwaves.forEachActive((sw) => {
+      sw.life -= dt;
+      if (sw.life <= 0) {
+        sw.active = false;
+        return;
+      }
+      sw.r = Math.max(1, sw.maxR * (1 - sw.life / sw.maxLife));
+    });
+    this.pools.floatTexts.forEachActive((ft) => {
+      ft.life -= dt;
+      if (ft.life <= 0) {
+        ft.active = false;
+        return;
+      }
+      ft.y += ft.vy * dt;
+    });
+  }
+}
