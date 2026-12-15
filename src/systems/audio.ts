@@ -576,30 +576,30 @@ export class AudioSystem {
     if (!this.ctx || !this.guitarShaper || !this.bgmWarmLowpass) return;
     const hot = this.bgmMode === 'boss' || this.isOverdriveActive();
     this.guitarShaper.curve = hot ? this.bossDriveCurve : this.warmDriveCurve;
-    // Master warm lowpass stays strictly warm at 3600Hz (never sharp or shrill)
-    this.bgmWarmLowpass.frequency.setTargetAtTime(3600, this.ctx.currentTime, 0.04);
+    // Master warm lowpass stays strictly warm at 2100Hz (never sharp or shrill)
+    this.bgmWarmLowpass.frequency.setTargetAtTime(2100, this.ctx.currentTime, 0.04);
   }
 
   /**
    * Builds the Warm RO Industrial Rock Audio Graph:
    * 1) Master Warm Bus:
    *    All 4 BGM tracks -> bgmWarmMixBus (+ subtle Stereo Short Delay 0.14s, wet 0.12)
-   *    -> BiquadFilterNode (lowpass, 3600Hz, Q 0.7) -> DynamicsCompressorNode -> bgmMasterGain
+   *    -> BiquadFilterNode (lowpass, 2100Hz, Q 0.7) -> DynamicsCompressorNode -> bgmMasterGain
    * 2) Guitar Cabinet Sim:
-   *    guitarInput -> mild WaveShaperNode -> lowpass 1550Hz -> peaking 320Hz (+4dB) -> bgmWarmMixBus
+   *    guitarInput -> mild WaveShaperNode -> lowpass 680Hz -> peaking 320Hz (+4dB) -> bgmWarmMixBus
    * 3) Balanced Octave Bass Bus, Breakbeat Drum Bus, and Warm Synth Strings Bus (1100Hz LP)
    */
   private setupWarmRockRig(ctx: AudioContext): void {
     this.warmDriveCurve = createWarmOverdriveCurve(3.4, 0.11);
     this.bossDriveCurve = createWarmOverdriveCurve(4.6, 0.12);
 
-    // === 1. Master Warm BGM Bus (Lowpass 3600Hz Q:0.7 + Compressor + Subtle Stereo Delay 0.14s wet 0.12) ===
+    // === 1. Master Warm BGM Bus (Lowpass 2100Hz Q:0.7 + Compressor + Subtle Stereo Delay 0.14s wet 0.12) ===
     const bgmMixBus = ctx.createGain();
     bgmMixBus.gain.value = 1.0;
 
     const masterWarmLowpass = ctx.createBiquadFilter();
     masterWarmLowpass.type = 'lowpass';
-    masterWarmLowpass.frequency.value = 3600;
+    masterWarmLowpass.frequency.value = 2100;
     masterWarmLowpass.Q.value = 0.7;
 
     const compressor = ctx.createDynamicsCompressor();
@@ -685,7 +685,7 @@ export class AudioSystem {
     this.sfxMasterGain = sfxMaster;
 
     // === 2. Electric Guitar Cabinet Sim ===
-    // Mild WaveShaperNode -> lowpass 1550Hz -> peaking 320Hz (+4dB) -> Warm Bus
+    // Mild WaveShaperNode -> lowpass 680Hz -> peaking 320Hz (+4dB) -> Warm Bus
     const gInput = ctx.createGain();
     gInput.gain.value = 1.0;
 
@@ -700,7 +700,7 @@ export class AudioSystem {
 
     const gCabLowpass = ctx.createBiquadFilter();
     gCabLowpass.type = 'lowpass';
-    gCabLowpass.frequency.value = 1550;
+    gCabLowpass.frequency.value = 680;
     gCabLowpass.Q.value = 0.75;
 
     const gCabMidLowBoost = ctx.createBiquadFilter();
@@ -710,7 +710,7 @@ export class AudioSystem {
     gCabMidLowBoost.gain.value = 4.0;
 
     const gOut = ctx.createGain();
-    gOut.gain.value = 0.42;
+    gOut.gain.value = 0.231;
 
     gInput.connect(gShaper);
     gShaper.connect(gHighpass);
@@ -724,13 +724,13 @@ export class AudioSystem {
 
     // === 3. Octave Bass Bus ===
     const bassBus = ctx.createGain();
-    bassBus.gain.value = 0.72;
+    bassBus.gain.value = 0.85;
     bassBus.connect(bgmMixBus);
     this.bassBus = bassBus;
 
     // === 4. Breakbeat Drum Bus ===
     const drumBus = ctx.createGain();
-    drumBus.gain.value = 0.92;
+    drumBus.gain.value = 1.0;
     drumBus.connect(bgmMixBus);
     this.drumBus = drumBus;
 
@@ -1005,7 +1005,7 @@ export class AudioSystem {
     sub.frequency.exponentialRampToValueAtTime(40, time + 0.13);
 
     subGain.gain.setValueAtTime(0.001, time);
-    subGain.gain.linearRampToValueAtTime(0.46 * velocity, time + 0.004);
+    subGain.gain.linearRampToValueAtTime(0.55 * velocity, time + 0.004);
     subGain.gain.exponentialRampToValueAtTime(0.001, time + 0.21);
 
     sub.connect(subGain);
@@ -1047,7 +1047,7 @@ export class AudioSystem {
     shell.frequency.exponentialRampToValueAtTime(115, time + 0.065);
 
     shellGain.gain.setValueAtTime(0.001, time);
-    shellGain.gain.linearRampToValueAtTime(0.22 * vel, time + 0.003);
+    shellGain.gain.linearRampToValueAtTime(0.27 * vel, time + 0.003);
     shellGain.gain.exponentialRampToValueAtTime(0.001, time + 0.105);
 
     shell.connect(shellGain);
@@ -1064,12 +1064,12 @@ export class AudioSystem {
       hp.frequency.value = 340;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 2400;
+      lp.frequency.value = 1800;
       lp.Q.value = 0.7;
 
       const ng = ctx.createGain();
       ng.gain.setValueAtTime(0.001, time);
-      ng.gain.linearRampToValueAtTime(0.24 * vel, time + 0.003);
+      ng.gain.linearRampToValueAtTime(0.144 * vel, time + 0.003);
       ng.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
       noise.connect(hp);
@@ -1098,12 +1098,12 @@ export class AudioSystem {
 
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 3100;
+    lp.frequency.value = 1800;
     lp.Q.value = 0.7;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.055 * velocity, time + 0.002);
+    gain.gain.linearRampToValueAtTime(0.033 * velocity, time + 0.002);
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
     src.connect(hp);
@@ -1130,8 +1130,8 @@ export class AudioSystem {
     tri.type = 'triangle';
     tri.frequency.setValueAtTime(freq, time);
     triGain.gain.setValueAtTime(0.001, time);
-    triGain.gain.linearRampToValueAtTime(0.28 * vel, time + 0.006);
-    triGain.gain.setValueAtTime(0.22 * vel, time + noteDur * 0.65);
+    triGain.gain.linearRampToValueAtTime(0.34 * vel, time + 0.006);
+    triGain.gain.setValueAtTime(0.27 * vel, time + noteDur * 0.65);
     triGain.gain.exponentialRampToValueAtTime(0.001, time + noteDur);
     tri.connect(triGain);
     triGain.connect(this.bassBus);
@@ -1145,7 +1145,7 @@ export class AudioSystem {
     saw.type = 'sawtooth';
     saw.frequency.setValueAtTime(freq, time);
     sawLp.type = 'lowpass';
-    sawLp.frequency.setValueAtTime(accent ? 550 : 480, time);
+    sawLp.frequency.setValueAtTime(accent ? 450 : 420, time);
     sawLp.Q.value = 0.85;
 
     sawGain.gain.setValueAtTime(0.001, time);
@@ -1161,7 +1161,7 @@ export class AudioSystem {
 
   /**
    * Track 3: Palm-Muted Power Chord Electric Guitar Riff (Root + Perfect 5th)
-   * Feeds directly into Guitar Cabinet Sim (WaveShaper -> LP 1550Hz -> Peaking 320Hz +4dB).
+   * Feeds directly into Guitar Cabinet Sim (WaveShaper -> LP 680Hz -> Peaking 320Hz +4dB).
    */
   private triggerPalmMutedGuitar(
     time: number,
@@ -1179,11 +1179,11 @@ export class AudioSystem {
     voiceFilter.type = 'lowpass';
     voiceFilter.Q.value = palmMute ? 1.1 : 0.75;
     if (palmMute) {
-      voiceFilter.frequency.setValueAtTime(1250, time);
-      voiceFilter.frequency.exponentialRampToValueAtTime(520, time + playDur);
+      voiceFilter.frequency.setValueAtTime(600, time);
+      voiceFilter.frequency.exponentialRampToValueAtTime(300, time + playDur);
     } else {
-      voiceFilter.frequency.setValueAtTime(1550, time);
-      voiceFilter.frequency.exponentialRampToValueAtTime(1180, time + playDur);
+      voiceFilter.frequency.setValueAtTime(680, time);
+      voiceFilter.frequency.exponentialRampToValueAtTime(520, time + playDur);
     }
 
     const voiceGain = ctx.createGain();
