@@ -98,6 +98,8 @@ export interface EngineUIHooks {
   onGamepadChanged?: (connected: boolean, name: string) => void;
 }
 
+let globalRafId: number | null = null;
+
 export class GameEngine {
   readonly state: GameState = createInitialGameState();
   readonly pools: GamePools = createGamePools();
@@ -111,10 +113,14 @@ export class GameEngine {
   private reflectUiSyncCd = 0;
 
   constructor(canvas: HTMLCanvasElement) {
+    const dpr = 1;
+    canvas.width = CANVAS_W * dpr;
+    canvas.height = CANVAS_H * dpr;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('Unable to acquire 2D canvas rendering context');
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.renderer = new GameRenderer(ctx);
     this.input = new InputSystem(canvas, this.state, {
       onTriggerUlt: () => this.triggerPlayerUlt(),
@@ -142,9 +148,15 @@ export class GameEngine {
 
   startLoop(): void {
     if (this.rafId !== null) return;
+    if (globalRafId !== null) {
+      cancelAnimationFrame(globalRafId);
+      globalRafId = null;
+    }
     this.lastTime = performance.now();
     const tick = (now: number) => {
-      this.rafId = requestAnimationFrame(tick);
+      const id = requestAnimationFrame(tick);
+      this.rafId = id;
+      globalRafId = id;
       const dt = Math.min(0.05, (now - this.lastTime) / 1000);
       this.lastTime = now;
       try {
@@ -155,7 +167,9 @@ export class GameEngine {
         console.error('Game loop error:', err);
       }
     };
-    this.rafId = requestAnimationFrame(tick);
+    const id = requestAnimationFrame(tick);
+    this.rafId = id;
+    globalRafId = id;
   }
 
   selectShip(id: ShipId): boolean {

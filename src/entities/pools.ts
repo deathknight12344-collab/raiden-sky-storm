@@ -301,7 +301,8 @@ export function createGamePools(): GamePools {
       maxLife: 0.5,
       kind: 'glow',
     }),
-    440
+    80,
+    80
   );
 
   const shockwaves = new ObjectPool<ShockwaveEntity>(
@@ -330,7 +331,8 @@ export function createGamePools(): GamePools {
       maxLife: 0.65,
       scale: 1.0,
     }),
-    64
+    15,
+    15
   );
 
   const hazards = new ObjectPool<HazardEntity>(
