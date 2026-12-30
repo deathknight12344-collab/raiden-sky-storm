@@ -1,7 +1,7 @@
 import type { PlayerAfterimage } from '../game/gameState';
 import type { ShipId } from '../game/types';
 import { drawAdditiveRing, drawGlowSprite } from './glowCache';
-import { spriteLoader } from './spriteLoader';
+import { getSpriteDimensions, spriteLoader } from './spriteLoader';
 
 export const SHIP_GLOW_COLORS: Record<ShipId, string> = {
   valkyrie: '#38bdf8',
@@ -28,7 +28,8 @@ export function drawPlayerAfterimage(
 
   const sprite = spriteLoader.getShipSprite(type);
   if (sprite) {
-    const aspect = sprite.naturalHeight / Math.max(1, sprite.naturalWidth);
+    const dim = getSpriteDimensions(sprite);
+    const aspect = dim.h / dim.w;
     const drawW = 64;
     const drawH = Math.min(58, drawW * aspect);
     c.drawImage(sprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
@@ -208,7 +209,8 @@ export function drawPlayerShip(
   if (sprite) {
     drawThrusterPlume(c, -17, -6, flameLen, 3.6, glowColor, feverActive);
     drawThrusterPlume(c, -17, 6, flameLen, 3.6, glowColor, feverActive);
-    const aspect = sprite.naturalHeight / Math.max(1, sprite.naturalWidth);
+    const dim = getSpriteDimensions(sprite);
+    const aspect = dim.h / dim.w;
     const drawW = 64;
     const drawH = Math.min(58, drawW * aspect);
     c.drawImage(sprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);

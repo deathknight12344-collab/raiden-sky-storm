@@ -1,9 +1,10 @@
 // src/systems/packLoader.ts - taojinke-assets 遠端主題包非同步載入器 (v16.0)
 // 分批錯開載入 #35(晶片徽章) / #36(相位護盾與雷射VFX) / #33(無縫雲海背景) / #04(科幻戰機與無畏艦) / #23(弱點靶心)
+// 並預留 #49(pack_raiden_jets_3d.json 正俯視戰機與航母包) 貼圖鍵名插槽
 
 const PACKS_BASE = 'https://deathknight12344-collab.github.io/taojinke-assets/packs/';
 
-export type PackKey = 'badges35' | 'vfx36' | 'bg33' | 'mechs04' | 'vfx23';
+export type PackKey = 'badges35' | 'vfx36' | 'bg33' | 'mechs04' | 'vfx23' | 'jets49';
 
 const PACK_FILES: Record<PackKey, string> = {
   badges35: 'pack_roguelike_badges_3d.json',
@@ -11,36 +12,51 @@ const PACK_FILES: Record<PackKey, string> = {
   bg33: 'pack_pbr_floors_scifi_3d.json',
   mechs04: 'pack_scifi_mechs.json',
   vfx23: 'pack_vfx_combat_3d.json',
+  jets49: 'pack_raiden_jets_3d.json',
 };
 
 class RemotePackLoader {
   private sprites: Record<string, HTMLImageElement | HTMLCanvasElement> = {};
+  private dataUrls: Record<string, string> = {};
+  private packSpriteIds: Partial<Record<PackKey, string[]>> = {};
   private loadedPacks = new Set<PackKey>();
   private loadingPacks = new Set<PackKey>();
+  private listeners: Array<(key: PackKey) => void> = [];
   private started = false;
-  private isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  private isMobile =
+    typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+
+  /** 監聽遠端主題包載入完成事件 */
+  public onPackLoaded(listener: (key: PackKey) => void): void {
+    this.listeners.push(listener);
+  }
 
   /** 啟動分批錯開載入，避免進入遊戲瞬間掉幀 */
   public initStaggeredLoad(): void {
-    if (this.started) return;
+    if (this.started || typeof window === 'undefined') return;
     this.started = true;
 
     // 第一批 (450ms): 戰術晶片徽章 (#35) 與相位護盾/雷射 VFX (#36)
     window.setTimeout(() => {
-      this.loadPack('badges35');
-      this.loadPack('vfx36');
+      void this.loadPack('badges35');
+      void this.loadPack('vfx36');
     }, 450);
 
     // 第二批 (850ms): 無縫暗色雲海/星雲背景 (#33)
     window.setTimeout(() => {
-      this.loadPack('bg33');
+      void this.loadPack('bg33');
     }, 850);
 
     // 第三批 (1300ms): 科幻戰機/砲台/無畏艦 (#04) 與魔王弱點靶心 (#23)
     window.setTimeout(() => {
-      this.loadPack('mechs04');
-      this.loadPack('vfx23');
+      void this.loadPack('mechs04');
+      void this.loadPack('vfx23');
     }, 1300);
+
+    // 預留第四批 (1850ms): #49 正俯視戰機與航母包（尚未上架時靜默降級）
+    window.setTimeout(() => {
+      void this.loadPack('jets49');
+    }, 1850);
   }
 
   public async loadPack(key: PackKey): Promise<void> {
@@ -52,19 +68,26 @@ class RemotePackLoader {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
 
-      // 兼容 { assets: { id: dataUrl } } 或頂層 { id: dataUrl } 兩種格式
+      // 兼容 { assets: { id: dataUrl } } / { items: { id: dataUrl } } 或頂層 { id: dataUrl } 格式
       const map: Record<string, string> = data.assets || data.items || data;
       const entries = Object.entries(map).filter(
         ([, val]) => typeof val === 'string' && val.startsWith('data:image/')
       );
 
       const maxDim = this.isMobile ? 256 : 384;
+      const ids: string[] = [];
 
       await Promise.all(
-        entries.map(([id, dataUrl]) => this.decodeAndStore(id, dataUrl, maxDim))
+        entries.map(([id, dataUrl]) => {
+          this.dataUrls[id] = dataUrl;
+          ids.push(id);
+          return this.decodeAndStore(id, dataUrl, maxDim);
+        })
       );
 
+      this.packSpriteIds[key] = ids;
       this.loadedPacks.add(key);
+      for (const fn of this.listeners) fn(key);
     } catch {
       // 離線或載入失敗時靜默降級回原本程式繪圖
     } finally {
@@ -74,7 +97,12 @@ class RemotePackLoader {
 
   private decodeAndStore(id: string, dataUrl: string, maxDim: number): Promise<void> {
     return new Promise((resolve) => {
+      if (typeof Image === 'undefined') {
+        resolve();
+        return;
+      }
       const img = new Image();
+      img.decoding = 'async';
       img.onload = () => {
         try {
           const w = img.naturalWidth || img.width;
@@ -106,6 +134,33 @@ class RemotePackLoader {
   /** 取得已解碼貼圖（尚未載入完成時回傳 null，讓渲染器無縫使用原程式繪圖） */
   public get(id: string): HTMLImageElement | HTMLCanvasElement | null {
     return this.sprites[id] || null;
+  }
+
+  public getDataUrl(id: string): string | null {
+    return this.dataUrls[id] || null;
+  }
+
+  public getPackIds(key: PackKey): string[] {
+    return this.packSpriteIds[key] || [];
+  }
+
+  /** 取得 #35 戰術晶片立體浮雕徽章 DataURL（依鍵名優先比對，再以穩定索引對應） */
+  public getBadgeDataUrl(chipId: string, fallbackIndex: number): string | null {
+    const candidates = [
+      `chip_${chipId}`,
+      `badge_${chipId}`,
+      `roguelike_${chipId}`,
+      chipId,
+    ];
+    for (const key of candidates) {
+      if (this.dataUrls[key]) return this.dataUrls[key];
+    }
+    const list = this.packSpriteIds.badges35;
+    if (list && list.length > 0) {
+      const idx = ((fallbackIndex % list.length) + list.length) % list.length;
+      return this.dataUrls[list[idx]] || null;
+    }
+    return null;
   }
 
   public has(id: string): boolean {

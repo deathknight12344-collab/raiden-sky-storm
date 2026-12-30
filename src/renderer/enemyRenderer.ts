@@ -1,6 +1,7 @@
 import type { EnemyEntity } from '../entities/pools';
 import { currentStage, type GameState } from '../game/gameState';
 import { drawGlowSprite } from './glowCache';
+import { getSpriteDimensions, spriteLoader } from './spriteLoader';
 
 /** Helper: draws an additive rear engine thruster flame facing right (since enemies fly left) */
 function drawEnemyThruster(
@@ -120,6 +121,26 @@ export function drawEnemy(
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText('CHIP', 0, 1);
+    c.restore();
+    return;
+  }
+
+  const enemySprite = spriteLoader.getEnemySprite(e.type, e.sizeClass);
+  if (enemySprite && e.type !== 'golden_vault') {
+    const dim = getSpriteDimensions(enemySprite);
+    const maxW = Math.max(36, e.w * 1.25);
+    const maxH = Math.max(30, e.h * 1.25);
+    const scale = Math.min(maxW / dim.w, maxH / dim.h);
+    const drawW = dim.w * scale;
+    const drawH = dim.h * scale;
+    drawEnemyThruster(c, drawW * 0.36, 0, e.sizeClass === 'medium' ? 20 : 12, e.sizeClass === 'medium' ? 5 : 3, es.trim, e.t);
+    c.drawImage(enemySprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    if (flash) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      drawGlowSprite(c, '#ffffff', 0, 0, Math.max(drawW, drawH) * 0.45, 0.55);
+      c.restore();
+    }
     c.restore();
     return;
   }

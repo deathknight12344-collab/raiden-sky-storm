@@ -1,6 +1,6 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import type { GameState } from '../game/gameState';
-import { audioSys } from './audio';
+import { audioSys } from './audioSystem';
 import { saveSys } from './saveSystem';
 
 export interface InputCallbacks {

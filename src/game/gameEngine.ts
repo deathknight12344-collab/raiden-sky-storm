@@ -19,7 +19,7 @@ import {
 import { createGamePools, type GamePools } from '../entities/pools';
 import { GameRenderer } from '../renderer/renderer';
 import { SHIP_GLOW_COLORS } from '../renderer/shipRenderer';
-import { audioSys } from '../systems/audio';
+import { audioSys } from '../systems/audioSystem';
 import { trackBountyStageClear } from '../systems/bountySystem';
 import { updateGrazeFeverTimers } from '../systems/grazeFeverSystem';
 import { InputSystem, type GamepadMoveVector } from '../systems/inputSystem';
@@ -113,9 +113,12 @@ export class GameEngine {
   private reflectUiSyncCd = 0;
 
   constructor(canvas: HTMLCanvasElement) {
-    const dpr = 1;
-    canvas.width = CANVAS_W * dpr;
-    canvas.height = CANVAS_H * dpr;
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    const dpr = isMobile ? 1 : Math.min(1.5, (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1);
+    canvas.width = Math.round(CANVAS_W * dpr);
+    canvas.height = Math.round(CANVAS_H * dpr);
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('Unable to acquire 2D canvas rendering context');
@@ -449,7 +452,7 @@ export class GameEngine {
     const s = this.state;
     s.running = false;
     s.scheduledEvents = [];
-    audioSys.stopBgm();
+    audioSys.playVictoryBgm();
     saveSys.recordScore(s.score);
 
     const st = currentStage(s);

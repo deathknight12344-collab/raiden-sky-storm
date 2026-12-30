@@ -3,7 +3,7 @@ import { DIFFICULTY } from '../config/constants';
 import { UPGRADE_COSTS, UPGRADE_DEFS } from '../config/hangar';
 import { SHIPS, SHIP_ORDER } from '../config/ships';
 import { STAGES } from '../config/stages';
-import { TACTICAL_CHIPS } from '../config/tacticalChips';
+import { TACTICAL_CHIPS, TACTICAL_CHIP_ORDER } from '../config/tacticalChips';
 import {
   PRIMARY_ORDER,
   PRIMARY_WEAPONS,
@@ -26,9 +26,10 @@ import type {
 } from '../game/types';
 import { drawPlayerShip } from '../renderer/shipRenderer';
 import { spriteLoader } from '../renderer/spriteLoader';
-import { audioSys } from '../systems/audio';
+import { audioSys } from '../systems/audioSystem';
 import { getAtkMul } from '../systems/grazeFeverSystem';
 import { bindInstantButton } from '../systems/inputSystem';
+import { packLoader } from '../systems/packLoader';
 import { saveSys } from '../systems/saveSystem';
 import { getChipStacks, getEquippedChipEntries } from '../systems/tacticalChipSystem';
 
@@ -89,16 +90,23 @@ export class UIManager {
     if (sfxInput) sfxInput.value = String(sfxPct);
     if (sfxVal) sfxVal.textContent = `${sfxPct}%`;
 
+    const mode = audioSys.getTrackMode();
+    const modeBtn = document.getElementById('btn-audio-mode');
+    if (modeBtn) {
+      modeBtn.textContent = mode === 'mp3' ? '音源：MP3' : '音源：合成';
+      modeBtn.classList.toggle('mp3', mode === 'mp3');
+    }
+
     const badge = document.getElementById('audio-source-badge');
     if (badge) {
       const src = audioSys.getActiveBgmSource();
       const hasMp3 =
         audioSys.getTrackStatus('normal') === 'available' ||
         audioSys.getTrackStatus('boss') === 'available';
-      const isMp3 = src === 'mp3' || (src === 'idle' && hasMp3);
+      const isMp3 = mode === 'mp3' && (src === 'mp3' || (src === 'idle' && hasMp3));
       if (isMp3) {
-        badge.textContent = 'MP3 音檔';
-        badge.title = '使用 public/audio/ MP3 背景音樂';
+        badge.textContent = 'MP3 串流';
+        badge.title = '串流 taojinke-assets 128kbps 真實 MP3 背景音樂（含 0.8s Crossfade）';
       } else {
         const info = audioSys.getCurrentSynthTrackInfo();
         badge.textContent = src === 'synth' && info.overdrive ? '🔥搖滾加速' : '搖滾合成';
@@ -212,6 +220,11 @@ export class UIManager {
     });
     bindInstantButton('btn-mute', () => {
       audioSys.toggleMute();
+    });
+    document.getElementById('btn-audio-mode')?.addEventListener('click', () => {
+      audioSys.init();
+      audioSys.toggleTrackMode();
+      this.syncAudioUI();
     });
     bindInstantButton('btn-pause', () => {
       this.engine.togglePause();
@@ -669,6 +682,13 @@ export class UIManager {
             curStacks > 0
               ? `Lv.${curStacks} → Lv.${Math.min(def.maxStacks, curStacks + 1)} / ${def.maxStacks}`
               : `NEW・上限 ${def.maxStacks} 層`;
+          const badgeUrl = packLoader.getBadgeDataUrl(
+            chipId,
+            TACTICAL_CHIP_ORDER.indexOf(chipId)
+          );
+          const iconHtml = badgeUrl
+            ? `<img class="chip-badge-img" src="${badgeUrl}" alt="${def.name}" loading="lazy" />`
+            : def.icon;
           return `<button class="tactical-chip-card rarity-${def.rarity}" data-pick-chip="${chipId}">
             <div>
               <div class="chip-card-top">
@@ -676,7 +696,7 @@ export class UIManager {
                 <span class="chip-stack-tag">${stackBadge}</span>
               </div>
               <div class="chip-card-title" style="color:${def.color};">
-                <span class="chip-card-icon">${def.icon}</span>
+                <span class="chip-card-icon">${iconHtml}</span>
                 <span>【${def.name}】</span>
               </div>
               <div class="chip-card-desc">${def.summary}</div>

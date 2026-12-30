@@ -1,7 +1,8 @@
 import { CANVAS_W } from '../config/constants';
 import type { BossState, BossTurret, GameState } from '../game/gameState';
+import { drawBossWeakpointReticle } from './effectsRenderer';
 import { drawAdditiveRing, drawGlowSprite, drawNeonBeam, parseHexToRgb } from './glowCache';
-import { spriteLoader } from './spriteLoader';
+import { getSpriteDimensions, spriteLoader } from './spriteLoader';
 
 // ============================================================================
 // Commercial Precision Mecha Boss Rendering Kit (Zero shadowBlur, 60 FPS)
@@ -961,7 +962,8 @@ function drawBossSubTurret(
       time,
     });
 
-    // Subtle accent lock-on ring
+    // #23 weakpoint red reticle & accent lock-on ring
+    drawBossWeakpointReticle(c, 0, 0, 30, time, 0.78);
     c.save();
     c.globalCompositeOperation = 'lighter';
     drawGlowSprite(c, accent, -1, 0, 10, 0.45);
@@ -1100,14 +1102,12 @@ export function drawBossDreadnought(
   if (bossSprite) {
     drawFlagshipThruster(c, 84, -36, 30, 9, accent, time, thrustFactor, bs.berserk);
     drawFlagshipThruster(c, 84, 36, 30, 9, accent, time, thrustFactor, bs.berserk);
+    const dim = getSpriteDimensions(bossSprite);
     const maxW = bs.w * 1.18;
     const maxH = bs.h * 1.18;
-    const scale = Math.min(
-      maxW / Math.max(1, bossSprite.naturalWidth),
-      maxH / Math.max(1, bossSprite.naturalHeight)
-    );
-    const drawW = bossSprite.naturalWidth * scale;
-    const drawH = bossSprite.naturalHeight * scale;
+    const scale = Math.min(maxW / dim.w, maxH / dim.h);
+    const drawW = dim.w * scale;
+    const drawH = dim.h * scale;
     c.drawImage(bossSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
     if (flash) {
       c.save();
@@ -4367,6 +4367,7 @@ export function drawBossDreadnought(
     c.stroke();
   }
   if (bs.breakTimer > 0) {
+    drawBossWeakpointReticle(c, 0, 0, 78, time, 0.92);
     c.save();
     c.globalCompositeOperation = 'lighter';
     const brPulse = Math.sin(time * 28) * 10;
@@ -4378,11 +4379,16 @@ export function drawBossDreadnought(
     c.font = 'bold 15px sans-serif';
     c.textAlign = 'center';
     c.fillText(`⚡ ARMOR BREAK! 2.0x 暴擊 (${bs.breakTimer.toFixed(1)}s)`, 0, -104);
-  } else if (bs.stunTimer > 0) {
-    c.fillStyle = '#e9d5ff';
-    c.font = 'bold 14px sans-serif';
-    c.textAlign = 'center';
-    c.fillText(`⚡ EMP 癱瘓 ${bs.stunTimer.toFixed(1)}s`, 0, -98);
+  } else {
+    if (bs.breakGauge >= bs.breakMax * 0.75) {
+      drawBossWeakpointReticle(c, 0, 0, 54, time, 0.55);
+    }
+    if (bs.stunTimer > 0) {
+      c.fillStyle = '#e9d5ff';
+      c.font = 'bold 14px sans-serif';
+      c.textAlign = 'center';
+      c.fillText(`⚡ EMP 癱瘓 ${bs.stunTimer.toFixed(1)}s`, 0, -98);
+    }
   }
   c.restore();
 

@@ -9,9 +9,16 @@ import {
 import type { GamePools } from '../entities/pools';
 import { currentStage, type GameState } from '../game/gameState';
 import { getComboMul } from '../systems/grazeFeverSystem';
+import { packLoader } from '../systems/packLoader';
 import { saveSys } from '../systems/saveSystem';
 import { getEquippedChipEntries, getVampiricThreshold } from '../systems/tacticalChipSystem';
-import { drawGlowSprite, drawNeonBeam, drawSmokeSprite, parseHexToRgb } from './glowCache';
+import {
+  drawAdditiveRing,
+  drawGlowSprite,
+  drawNeonBeam,
+  drawSmokeSprite,
+  parseHexToRgb,
+} from './glowCache';
 import { drawMiniBossHud } from './miniBossRenderer';
 
 export function drawHazards(
@@ -498,13 +505,18 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       drawGlowSprite(ctx, '#22d3ee', -8, 0, 24, 0.92);
       drawGlowSprite(ctx, '#fef08a', 4, 0, 14, 0.72);
       // Glowing counter-missile contrail
-      ctx.fillStyle = 'rgba(34,211,238,0.88)';
-      ctx.beginPath();
-      ctx.moveTo(-24, 0);
-      ctx.lineTo(-5, -4.4);
-      ctx.lineTo(-5, 4.4);
-      ctx.closePath();
-      ctx.fill();
+      const trailSprite = packLoader.get('vfx_missile_trail');
+      if (trailSprite) {
+        ctx.drawImage(trailSprite, -30, -10, 30, 20);
+      } else {
+        ctx.fillStyle = 'rgba(34,211,238,0.88)';
+        ctx.beginPath();
+        ctx.moveTo(-24, 0);
+        ctx.lineTo(-5, -4.4);
+        ctx.lineTo(-5, 4.4);
+        ctx.closePath();
+        ctx.fill();
+      }
       // Sleek diamond counter-warhead
       ctx.fillStyle = '#e0f2fe';
       ctx.beginPath();
@@ -658,6 +670,12 @@ export function drawActiveUlt(ctx: CanvasRenderingContext2D, state: GameState): 
     } else {
       const a = Math.max(0, 1 - u.r / u.maxR);
       const rad = Math.max(1, u.r);
+      const novaSprite = packLoader.get('vfx_nova_shockwave');
+      if (novaSprite) {
+        ctx.globalAlpha = a * 0.85;
+        ctx.drawImage(novaSprite, u.x - rad, u.y - rad, rad * 2, rad * 2);
+        ctx.globalAlpha = 1;
+      }
       ctx.fillStyle = `rgba(254,240,138,${a * 0.52})`;
       ctx.beginPath();
       ctx.arc(u.x, u.y, rad, 0, Math.PI * 2);
@@ -678,6 +696,12 @@ export function drawActiveUlt(ctx: CanvasRenderingContext2D, state: GameState): 
     drawNeonBeam(ctx, p.x + 20, p.y, CANVAS_W, h, '#0ea5e9', '#7dd3fc', '#ffffff');
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    const laserSprite = packLoader.get('vfx_laser_beam_cyan');
+    if (laserSprite) {
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(laserSprite, p.x + 20, p.y - h * 0.55, CANVAS_W - p.x, h * 1.1);
+      ctx.globalAlpha = 1;
+    }
     drawGlowSprite(ctx, '#38bdf8', p.x + 28, p.y, Math.max(20, 62 + pulse * 0.5), 0.95);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
@@ -688,18 +712,111 @@ export function drawActiveUlt(ctx: CanvasRenderingContext2D, state: GameState): 
     const a = Math.max(0, u.timer / u.maxTimer);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    const empSprite = packLoader.get('vfx_emp_ring');
+    const empR = Math.max(1, u.r);
+    if (empSprite) {
+      ctx.globalAlpha = a * 0.8;
+      ctx.drawImage(empSprite, p.x - empR, p.y - empR, empR * 2, empR * 2);
+      ctx.globalAlpha = 1;
+    }
     ctx.fillStyle = `rgba(168,85,247,${a * 0.28})`;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     ctx.strokeStyle = `rgba(192,132,252,${a * 0.55})`;
     ctx.lineWidth = 22;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, Math.max(1, u.r), 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, empR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = `rgba(243,232,255,${a})`;
     ctx.lineWidth = 8;
     ctx.stroke();
     ctx.restore();
   }
+}
+
+/** Phase Reflect Tactical Energy Shield Field (#36 vfx_phase_shield additive overlay, zero shadowBlur) */
+export function drawPhaseReflectShield(
+  ctx: CanvasRenderingContext2D,
+  state: GameState
+): void {
+  const p = state.player;
+  if (p.reflectTimer <= 0) return;
+  const ratio = Math.max(0, Math.min(1, p.reflectTimer / Math.max(0.05, p.reflectMaxTimer)));
+  const fieldR = p.reflectRadius;
+  const flashBoost = p.reflectFlash > 0 ? Math.min(1, p.reflectFlash / 0.22) : 0;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Multi-layer translucent dome (no per-frame gradient allocation)
+  ctx.fillStyle = `rgba(34,211,238,${(0.11 + flashBoost * 0.14).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, fieldR, 0, Math.PI * 2);
+  ctx.fill();
+
+  const shieldSprite = packLoader.get('vfx_phase_shield');
+  if (shieldSprite) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(state.time * 2.4);
+    ctx.globalAlpha = Math.min(1, 0.72 * ratio + 0.2 + flashBoost * 0.25);
+    ctx.drawImage(shieldSprite, -fieldR, -fieldR, fieldR * 2, fieldR * 2);
+    ctx.restore();
+  }
+
+  // Outer crisp 130px perimeter ring
+  drawAdditiveRing(ctx, p.x, p.y, fieldR, flashBoost > 0.2 ? '#fef08a' : '#22d3ee', 3.4, 0.85 * ratio + 0.15);
+  // Inner counter-rotating phase arcs
+  ctx.translate(p.x, p.y);
+  ctx.rotate(state.time * 7.5);
+  ctx.strokeStyle = `rgba(103,232,249,${(0.72 * ratio + 0.2).toFixed(3)})`;
+  ctx.lineWidth = 2.6;
+  ctx.setLineDash([28, 18]);
+  ctx.beginPath();
+  ctx.arc(0, 0, fieldR - 7, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.rotate(-state.time * 13.0);
+  ctx.strokeStyle = `rgba(224,242,254,${(0.6 * ratio).toFixed(3)})`;
+  ctx.lineWidth = 1.8;
+  ctx.setLineDash([14, 16]);
+  ctx.beginPath();
+  ctx.arc(0, 0, fieldR * 0.68, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+/** #23 Boss Weakpoint Red Reticle overlay (destructible turrets & BREAK core) */
+export function drawBossWeakpointReticle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  time: number,
+  alpha = 0.82
+): void {
+  const pulse = 1 + Math.sin(time * 10) * 0.09;
+  const r = Math.max(8, radius * pulse);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalCompositeOperation = 'lighter';
+  const weakSprite = packLoader.get('vfx_boss_weakpoint');
+  if (weakSprite) {
+    ctx.rotate(time * 2.2);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(weakSprite, -r, -r, r * 2, r * 2);
+  } else {
+    ctx.globalAlpha = alpha * 0.72;
+    ctx.strokeStyle = '#fb7185';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([8, 6]);
+    ctx.rotate(time * 3.0);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
 }
 
 export function drawParticlesAndShockwaves(
@@ -720,23 +837,15 @@ export function drawParticlesAndShockwaves(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // Multi-layer additive shockwave rings (soft tinted outer halo + bright inner pressure rim)
+  const novaSprite = packLoader.get('vfx_nova_shockwave');
+  // Multi-layer additive shockwave rings (zero per-frame gradient allocation)
   pools.shockwaves.forEachActive((sw) => {
     const a = Math.max(0, sw.life / Math.max(0.001, sw.maxLife));
     const r = Math.max(2, sw.r);
-    const [cr, cg, cb] = parseHexToRgb(sw.color);
 
-    // Subtle expanding inner pressure wave wash
-    if (r > 18) {
-      const ringGrad = ctx.createRadialGradient(sw.x, sw.y, Math.max(1, r * 0.65), sw.x, sw.y, r);
-      ringGrad.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);
-      ringGrad.addColorStop(0.75, `rgba(${cr},${cg},${cb},${(a * 0.24).toFixed(3)})`);
-      ringGrad.addColorStop(1, `rgba(255,255,255,${(a * 0.42).toFixed(3)})`);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = ringGrad;
-      ctx.beginPath();
-      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
-      ctx.fill();
+    if (r > 28 && novaSprite) {
+      ctx.globalAlpha = a * 0.55;
+      ctx.drawImage(novaSprite, sw.x - r, sw.y - r, r * 2, r * 2);
     }
 
     ctx.globalAlpha = a * 0.46;

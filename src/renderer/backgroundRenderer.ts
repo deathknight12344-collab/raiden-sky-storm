@@ -1,7 +1,71 @@
 import { CANVAS_H, CANVAS_W } from '../config/constants';
 import { currentStage, type BackgroundProps, type GameState } from '../game/gameState';
-import type { RGBTuple } from '../game/types';
+import type { RGBTuple, StageTheme } from '../game/types';
+import { packLoader } from '../systems/packLoader';
 import { parseHexToRgb } from './glowCache';
+
+const STAGE_BG33_MAP: Record<StageTheme, string> = {
+  clouds: 'bg_sc_raiden_clouds',
+  ocean: 'bg_sc_raiden_clouds',
+  space: 'bg_sc_space_nebula',
+  crimson_nebula: 'bg_sc_space_nebula',
+  blackhole: 'bg_sc_space_nebula',
+  rift: 'bg_sc_space_nebula',
+  void_edge: 'bg_sc_space_nebula',
+  genesis: 'bg_sc_space_nebula',
+  orbital: 'bg_sc_orbital_hull',
+  clockwork: 'bg_sc_orbital_hull',
+  abyss_throne: 'bg_sc_orbital_hull',
+  canyon: 'bg_sc_terran_deck',
+  junkyard: 'bg_sc_terran_deck',
+  lava: 'bg_sc_char_volcano',
+  solar: 'bg_sc_char_volcano',
+  hive: 'bg_sc_char_volcano',
+  toxic: 'bg_sc_char_volcano',
+  glacier: 'bg_sc_ice_planet',
+  cyber: 'bg_sc_cyber_grid',
+  matrix: 'bg_sc_cyber_grid',
+};
+
+const bgTileCache = new Map<string, OffscreenCanvas | HTMLCanvasElement>();
+
+function getCachedBgTile(bgKey: string): OffscreenCanvas | HTMLCanvasElement | null {
+  const existing = bgTileCache.get(bgKey);
+  if (existing) return existing;
+
+  const sprite = packLoader.get(bgKey);
+  if (!sprite) return null;
+
+  const sw = sprite instanceof HTMLImageElement ? sprite.naturalWidth || sprite.width : sprite.width;
+  const sh = sprite instanceof HTMLImageElement ? sprite.naturalHeight || sprite.height : sprite.height;
+  if (sw <= 0 || sh <= 0) return null;
+
+  try {
+    const canOffscreen = typeof OffscreenCanvas !== 'undefined';
+    const tileCanvas = canOffscreen
+      ? new OffscreenCanvas(CANVAS_W, CANVAS_H)
+      : document.createElement('canvas');
+    if (!canOffscreen) {
+      tileCanvas.width = CANVAS_W;
+      tileCanvas.height = CANVAS_H;
+    }
+    const tctx = tileCanvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+    if (!tctx) return null;
+
+    const tileScale = Math.max(0.5, Math.min(1.5, CANVAS_H / sh));
+    const drawW = Math.max(64, Math.round(sw * tileScale));
+    const drawH = Math.max(64, Math.round(sh * tileScale));
+    for (let x = 0; x < CANVAS_W; x += drawW) {
+      for (let y = 0; y < CANVAS_H; y += drawH) {
+        tctx.drawImage(sprite as CanvasImageSource, x, y, drawW, drawH);
+      }
+    }
+    bgTileCache.set(bgKey, tileCanvas);
+    return tileCanvas;
+  } catch {
+    return null;
+  }
+}
 
 export function lerpColor(c1: RGBTuple, c2: RGBTuple, t: number): string {
   return `rgb(${Math.round(c1[0] + (c2[0] - c1[0]) * t)},${Math.round(
@@ -30,6 +94,18 @@ export function drawBackground(
   grad.addColorStop(1, botCol);
   c.fillStyle = grad;
   c.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Layer 1A: #33 Seamless dark sci-fi backdrop (cached OffscreenCanvas horizontal scroll)
+  const bgKey = STAGE_BG33_MAP[st.theme] || 'bg_sc_space_nebula';
+  const bgTile = getCachedBgTile(bgKey);
+  if (bgTile) {
+    const scrollX = -((state.time * 28) % CANVAS_W);
+    c.save();
+    c.globalAlpha = 0.42;
+    c.drawImage(bgTile as CanvasImageSource, scrollX, 0, CANVAS_W, CANVAS_H);
+    c.drawImage(bgTile as CanvasImageSource, scrollX + CANVAS_W, 0, CANVAS_W, CANVAS_H);
+    c.restore();
+  }
 
   // === Layer 1: Far Dynamic Atmospheric Glow & Horizon Band ===
   const [ar, ag, ab] = parseHexToRgb(pal.accent);

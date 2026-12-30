@@ -1,5 +1,5 @@
 export * from './saveSystem';
-export * from './audio';
+export * from './audioSystem';
 export * from './grazeFeverSystem';
 export * from './stageSystem';
 export * from './inputSystem';
