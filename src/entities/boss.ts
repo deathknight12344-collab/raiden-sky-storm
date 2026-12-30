@@ -31,7 +31,9 @@ export function spawnBoss(state: GameState): void {
   const st = currentStage(state);
   const bCfg = st.boss;
   // 4 條獨立血條＋平滑裝甲防禦力 (Stage 1: 12% 減傷 → Stage 20: 36% 減傷)
-  const barHp = Math.round(bCfg.hp * state.diff.bossHpMul * 0.36);
+  // v16.1: 雙打模式自動套用 1.5x 難度縮放
+  const coopMul = state.coopActive ? 1.5 : 1.0;
+  const barHp = Math.round(bCfg.hp * state.diff.bossHpMul * 0.36 * coopMul);
   const turretHp = Math.max(45, Math.round(barHp * 0.42));
   const armorDef = Math.min(0.36, 0.12 + state.stageIdx * 0.013);
   const hasShield =
@@ -154,6 +156,52 @@ export function addBossBreak(state: GameState, pools: GamePools, amount: number)
     spawnFloatText(pools, bs.x, bs.y - 42, '⚡ ARMOR BREAK! ⚡', '#fde047', 1.65);
     showBanner(state, '⚡ ARMOR BREAK！魔王電弧癱瘓 3.5 秒・承受 2.0 倍暴擊傷害！');
   }
+}
+
+/**
+ * Bipolar Resonance Burst (雙極共鳴爆破):
+ * Triggered when 1P & 2P simultaneously focus the Boss core for 1.5s.
+ * - Gold-blue double helix burst visual
+ * - High armor-piercing damage + heavy Break Gauge + 2.5s stun
+ * - Clears all enemy bullets on screen
+ */
+export function triggerBipolarResonance(state: GameState, pools: GamePools): void {
+  const bs = state.boss;
+  if (!bs || bs.dying) return;
+  state.bipolarFocusTimer = 0;
+  state.bipolarBurstTimer = 1.5;
+
+  let burstBudget = 28;
+  pools.eBullets.forEachActive((eb) => {
+    if (burstBudget > 0) {
+      burstBudget--;
+      spawnExplosion(pools, eb.x, eb.y, 2, burstBudget % 2 === 0 ? '#fde047' : '#38bdf8', 110);
+    }
+    eb.active = false;
+  });
+
+  applyDamageToBoss(
+    state,
+    Math.round(bs.maxHp * 0.28),
+    true,
+    0.9,
+    true,
+    pools,
+    bs.x,
+    bs.y,
+    true
+  );
+  addBossBreak(state, pools, 65);
+  bs.stunTimer = Math.max(bs.stunTimer, 2.5);
+  bs.hitFlash = 0.45;
+  bs.laserState = 'idle';
+  bs.laserTimer = 0;
+
+  spawnShockwave(pools, bs.x, bs.y, 380, '#fde047');
+  spawnShockwave(pools, bs.x, bs.y, 280, '#38bdf8');
+  audioSys.armorBreak();
+  spawnFloatText(pools, bs.x, bs.y - 52, '⚡ 雙極共鳴爆破! ⚡', '#38bdf8', 1.75);
+  showBanner(state, '⚡ 雙極共鳴爆破！高額破防＋暈眩 2.5s＋全屏清彈！');
 }
 
 export function applyDamageToBoss(

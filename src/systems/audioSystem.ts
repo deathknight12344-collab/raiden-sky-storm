@@ -34,6 +34,46 @@ const REMOTE_MP3_TRACKS: Record<BgmScene, readonly string[]> = {
   victory: [`${REMOTE_AUDIO_BASE}bgm_real_18_victory_triumph.mp3`],
 };
 
+export interface RemoteTrackEntry {
+  id: string;
+  scene: BgmScene;
+  title: string;
+  url: string;
+}
+
+export const REMOTE_TRACK_CATALOG: readonly RemoteTrackEntry[] = [
+  {
+    id: '#09',
+    scene: 'lobby',
+    title: '#09 戰術大廳',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_09_tactical_lobby.mp3`,
+  },
+  {
+    id: '#08',
+    scene: 'normal',
+    title: '#08 音速彈幕',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_08_raiden_mach_barrage.mp3`,
+  },
+  {
+    id: '#16',
+    scene: 'normal',
+    title: '#16 古城史詩',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_16_ro_castle_epic.mp3`,
+  },
+  {
+    id: '#17',
+    scene: 'boss',
+    title: '#17 星際無畏艦',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_17_space_dreadnought_boss.mp3`,
+  },
+  {
+    id: '#18',
+    scene: 'victory',
+    title: '#18 凱旋榮光',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_18_victory_triumph.mp3`,
+  },
+];
+
 const SCHEDULER_INTERVAL_MS = 25;
 const SCHEDULE_AHEAD_SEC = 0.11;
 const TRACK_LENGTH_STEPS = 64; // 4 bars * 16 sixteenth-note steps (Dm -> Bb -> C -> A)
@@ -387,6 +427,12 @@ export class AudioSystem {
   private activeMp3Gain = 0;
   private fadingMp3Gain = 0;
   private activeMp3Url = '';
+  private activeTrackTitle = '#09 戰術大廳';
+  private currentStageIdx = -1;
+  private unlockBound = false;
+  private audioUnlocked = false;
+  private pendingUnlockReplay = false;
+  private auditionIdx = -1;
   private remoteStatus: Record<BgmScene, TrackStatus> = {
     lobby: 'unknown',
     normal: 'unknown',
@@ -414,6 +460,60 @@ export class AudioSystem {
 
   constructor() {
     this.loadSettings();
+    this.bindGlobalUnlock();
+  }
+
+  private bindGlobalUnlock(): void {
+    if (this.unlockBound || typeof window === 'undefined') return;
+    this.unlockBound = true;
+    const onUnlock = () => {
+      window.removeEventListener('pointerdown', onUnlock, true);
+      window.removeEventListener('touchstart', onUnlock, true);
+      window.removeEventListener('keydown', onUnlock, true);
+      this.audioUnlocked = true;
+      this.init();
+      if (this.pendingUnlockReplay || (this.bgmActive && !this.bgmPaused && this.trackMode === 'mp3' && this.currentScene)) {
+        this.pendingUnlockReplay = false;
+        const scene = this.currentScene;
+        if (scene) {
+          const overrideUrl =
+            this.auditionIdx >= 0 ? REMOTE_TRACK_CATALOG[this.auditionIdx]?.url : undefined;
+          const overrideTitle =
+            this.auditionIdx >= 0 ? REMOTE_TRACK_CATALOG[this.auditionIdx]?.title : undefined;
+          this.playRemoteMp3(
+            scene,
+            Math.max(0, this.bgmStageIdx),
+            true,
+            true,
+            overrideUrl,
+            overrideTitle
+          );
+        }
+      }
+    };
+    window.addEventListener('pointerdown', onUnlock, { capture: true, passive: true });
+    window.addEventListener('touchstart', onUnlock, { capture: true, passive: true });
+    window.addEventListener('keydown', onUnlock, { capture: true, passive: true });
+  }
+
+  getActiveTrackTitle(): string {
+    return this.activeTrackTitle;
+  }
+
+  auditionNextTrack(): { id: string; title: string } {
+    this.init();
+    this.audioUnlocked = true;
+    this.auditionIdx = (this.auditionIdx + 1) % REMOTE_TRACK_CATALOG.length;
+    const entry = REMOTE_TRACK_CATALOG[this.auditionIdx];
+    this.trackMode = 'mp3';
+    this.saveSettings();
+    this.currentScene = entry.scene;
+    this.bgmActive = true;
+    this.bgmPaused = false;
+    this.activeTrackTitle = entry.title;
+    this.playRemoteMp3(entry.scene, Math.max(0, this.bgmStageIdx), true, true, entry.url, entry.title);
+    this.notifyStateChange();
+    return { id: entry.id, title: entry.title };
   }
 
   onStateChange(listener: () => void): void {
@@ -853,6 +953,7 @@ export class AudioSystem {
   }
 
   preloadBgm(): void {
+    this.bindGlobalUnlock();
     // Keep legacy local probe skipped if remote MP3 mode is active, or probe remote safely
     if (typeof Audio === 'undefined') {
       this.remoteStatus.lobby = 'missing';
@@ -914,6 +1015,12 @@ export class AudioSystem {
     audio.loop = true;
     audio.preload = 'auto';
     audio.volume = 0;
+    audio.addEventListener('ended', () => {
+      if (slot.audio === audio && this.bgmActive && !this.bgmPaused) {
+        audio.currentTime = 0;
+        void audio.play().catch(() => {});
+      }
+    });
     slot.audio = audio;
 
     const onReady = () => {
@@ -1551,7 +1658,14 @@ export class AudioSystem {
     this.activeMp3Url = '';
   }
 
-  private playRemoteMp3(scene: BgmScene, stageIdx: number, loop: boolean): void {
+  private playRemoteMp3(
+    scene: BgmScene,
+    stageIdx: number,
+    _loop = true,
+    forceRestart = false,
+    overrideUrl?: string,
+    overrideTitle?: string
+  ): void {
     if (typeof Audio === 'undefined') {
       if (scene === 'normal' || scene === 'boss') {
         this.startSynthBgm(
@@ -1566,11 +1680,21 @@ export class AudioSystem {
 
     const list = REMOTE_MP3_TRACKS[scene];
     const url =
-      scene === 'normal'
-        ? list[Math.max(0, stageIdx) % list.length]
-        : list[0];
+      overrideUrl ??
+      (scene === 'normal' ? list[Math.abs(stageIdx) % list.length] : list[0]);
+    const catalogHit = REMOTE_TRACK_CATALOG.find((t) => t.url === url);
+    const stageChanged =
+      scene === 'normal' && this.currentStageIdx !== stageIdx && !overrideUrl;
+    this.currentStageIdx = stageIdx;
+    if (overrideTitle) {
+      this.activeTrackTitle = overrideTitle;
+    } else if (catalogHit) {
+      this.activeTrackTitle = catalogHit.title;
+    }
 
     if (
+      !forceRestart &&
+      !stageChanged &&
       this.activeMp3 &&
       this.activeMp3Url === url &&
       !this.activeMp3.paused &&
@@ -1593,14 +1717,21 @@ export class AudioSystem {
     }
 
     const outgoing = this.activeMp3;
-    const outgoingStartGain = this.activeMp3Gain > 0 ? this.activeMp3Gain : outgoing && !outgoing.paused ? 1 : 0;
+    const outgoingStartGain =
+      this.activeMp3Gain > 0 ? this.activeMp3Gain : outgoing && !outgoing.paused ? 1 : 0;
 
     const incoming = new Audio(url) as HTMLAudioElementWithPitch;
     incoming.crossOrigin = 'anonymous';
-    incoming.loop = loop;
+    incoming.loop = true;
     incoming.preload = 'auto';
     incoming.volume = 0;
     incoming.muted = this.muted;
+    incoming.addEventListener('ended', () => {
+      if (this.activeMp3 === incoming && this.bgmActive && !this.bgmPaused) {
+        incoming.currentTime = 0;
+        void incoming.play().catch(() => {});
+      }
+    });
 
     this.activeMp3 = incoming;
     this.fadingMp3 = outgoing;
@@ -1657,6 +1788,8 @@ export class AudioSystem {
 
     const startFade = () => {
       if (this.activeMp3 !== incoming) return;
+      this.audioUnlocked = true;
+      this.pendingUnlockReplay = false;
       this.activeSource = 'mp3';
       this.remoteStatus[scene] = 'available';
       this.notifyStateChange();
@@ -1693,13 +1826,23 @@ export class AudioSystem {
 
     const playPromise = incoming.play();
     if (playPromise && typeof playPromise.then === 'function') {
-      playPromise.then(startFade).catch(fallbackToSynth);
+      playPromise.then(startFade).catch((err: { name?: string } | undefined) => {
+        if (err?.name === 'NotAllowedError' || !this.audioUnlocked) {
+          this.pendingUnlockReplay = true;
+          this.currentScene = scene;
+          this.activeSource = 'mp3';
+          this.notifyStateChange();
+          return;
+        }
+        fallbackToSynth();
+      });
     } else {
       startFade();
     }
   }
 
   startLobbyBgm(): void {
+    this.auditionIdx = -1;
     this.currentScene = 'lobby';
     this.bgmActive = true;
     this.bgmPaused = false;
@@ -1716,6 +1859,7 @@ export class AudioSystem {
   }
 
   playVictoryBgm(): void {
+    this.auditionIdx = -1;
     this.currentScene = 'victory';
     this.bgmActive = true;
     this.bgmPaused = false;
@@ -1723,7 +1867,7 @@ export class AudioSystem {
     this.bgmBossBerserk = false;
     this.stopSynthBgm();
     if (this.trackMode === 'mp3') {
-      this.playRemoteMp3('victory', 0, false);
+      this.playRemoteMp3('victory', 0, true);
     } else {
       this.stopRemoteMp3(true);
       this.activeSource = 'idle';
@@ -1738,6 +1882,7 @@ export class AudioSystem {
     stageTheme?: StageTheme
   ): void {
     this.init();
+    this.auditionIdx = -1;
     this.bgmActive = true;
     this.bgmPaused = false;
     this.bgmMode = mode;

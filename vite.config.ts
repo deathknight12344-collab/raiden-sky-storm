@@ -22,7 +22,7 @@ export default defineConfig({
         background_color: '#050811',
         display: 'fullscreen',
         display_override: ['fullscreen', 'standalone'],
-        orientation: 'landscape',
+        orientation: 'any',
         scope: '/raiden-sky-storm/',
         start_url: '/raiden-sky-storm/',
         categories: ['games', 'action'],

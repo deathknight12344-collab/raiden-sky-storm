@@ -59,6 +59,7 @@ export interface PlayerBullet extends Poolable {
   burn: number;
   pierceDef: number;
   color: string;
+  owner?: 1 | 2;
 }
 
 export interface EnemyBullet extends Poolable {

@@ -59,6 +59,8 @@ export class SaveSystem {
     lockResetV14: true,
     upgrades: { hp: 0, def: 0, atk: 0, spd: 0, ult: 0 },
     bounties: createDefaultBounties(),
+    touchOffsetPx: 48,
+    showHitboxCore: 1,
   };
 
   constructor() {
@@ -71,9 +73,21 @@ export class SaveSystem {
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<SaveData> | null;
         if (parsed && typeof parsed === 'object') {
-          this.data.highScore = Number(parsed.highScore) || 0;
-          this.data.coins = Number(parsed.coins) || 0;
-          this.data.bossRushBest = Number(parsed.bossRushBest) || 0;
+          this.data.highScore = Number.isFinite(Number(parsed.highScore))
+            ? Number(parsed.highScore)
+            : 0;
+          this.data.coins = Number.isFinite(Number(parsed.coins)) ? Number(parsed.coins) : 0;
+          this.data.bossRushBest = Number.isFinite(Number(parsed.bossRushBest))
+            ? Number(parsed.bossRushBest)
+            : 0;
+          this.data.touchOffsetPx = Number.isFinite(parsed.touchOffsetPx)
+            ? Math.max(0, Math.min(96, Number(parsed.touchOffsetPx)))
+            : 48;
+          this.data.showHitboxCore = Number.isFinite(parsed.showHitboxCore)
+            ? Number(parsed.showHitboxCore) > 0
+              ? 1
+              : 0
+            : 1;
           this.data.stageRanks = parsed.stageRanks || {};
           this.data.upgrades = Object.assign(
             { hp: 0, def: 0, atk: 0, spd: 0, ult: 0 },
@@ -237,6 +251,26 @@ export class SaveSystem {
       this.save();
     }
     return total;
+  }
+
+  isTouchOffsetEnabled(): boolean {
+    return (Number.isFinite(this.data.touchOffsetPx) ? Number(this.data.touchOffsetPx) : 48) > 0;
+  }
+
+  toggleTouchOffset(): boolean {
+    this.data.touchOffsetPx = this.isTouchOffsetEnabled() ? 0 : 48;
+    this.save();
+    return this.isTouchOffsetEnabled();
+  }
+
+  isHitboxCoreEnabled(): boolean {
+    return (Number.isFinite(this.data.showHitboxCore) ? Number(this.data.showHitboxCore) : 1) > 0;
+  }
+
+  toggleHitboxCore(): boolean {
+    this.data.showHitboxCore = this.isHitboxCoreEnabled() ? 0 : 1;
+    this.save();
+    return this.isHitboxCoreEnabled();
   }
 }
 

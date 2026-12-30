@@ -378,8 +378,12 @@ export function drawLightningArcs(ctx: CanvasRenderingContext2D, state: GameStat
 
 export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePools): void {
   // Batched additive neon bloom pass (locked 60 FPS, zero shadowBlur)
+  // v16.1: 0.65 opacity so player gunfire never obscures enemy danmaku
+  const laserSprite = packLoader.getFirst('vfx_laser_beam_cyan', 'vfx_laser_beam');
+  const missileTrailSprite = packLoader.getFirst('vfx_missile_trail', 'vfx_thruster_plume');
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 0.65;
   pools.pBullets.forEachActive((b) => {
     const ang = Math.atan2(b.vy, b.vx);
     ctx.save();
@@ -401,7 +405,10 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       ctx.roundRect(-11, -1.9, 24, 3.8, 2);
       ctx.fill();
     } else if (b.type === 'laser') {
-      // Multi-layer high-contrast additive plasma laser beam
+      // Multi-layer high-contrast additive plasma laser beam (#36 sprite overlay)
+      if (laserSprite) {
+        ctx.drawImage(laserSprite, -42, -b.r * 2.2, 84, b.r * 4.4);
+      }
       const laserGrad = ctx.createLinearGradient(0, -b.r * 2.5, 0, b.r * 2.5);
       laserGrad.addColorStop(0, 'rgba(14,165,233,0)');
       laserGrad.addColorStop(0.28, 'rgba(14,165,233,0.45)');
@@ -462,6 +469,9 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       ctx.fill();
     } else if (b.type === 'nuke_m') {
       drawGlowSprite(ctx, '#fbbf24', -6, 0, 26, 0.88);
+      if (missileTrailSprite) {
+        ctx.drawImage(missileTrailSprite, -34, -12, 28, 24);
+      }
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
       ctx.moveTo(16, 0);
@@ -473,13 +483,17 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       ctx.fillRect(-6, -2.2, 11, 4.4);
     } else if (b.type === 'missile') {
       drawGlowSprite(ctx, '#38bdf8', -9, 0, 18, 0.78);
-      ctx.fillStyle = 'rgba(56,189,248,0.88)';
-      ctx.beginPath();
-      ctx.moveTo(-18, 0);
-      ctx.lineTo(-5, -3.5);
-      ctx.lineTo(-5, 3.5);
-      ctx.closePath();
-      ctx.fill();
+      if (missileTrailSprite) {
+        ctx.drawImage(missileTrailSprite, -28, -9, 24, 18);
+      } else {
+        ctx.fillStyle = 'rgba(56,189,248,0.88)';
+        ctx.beginPath();
+        ctx.moveTo(-18, 0);
+        ctx.lineTo(-5, -3.5);
+        ctx.lineTo(-5, 3.5);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.fillStyle = '#e0f2fe';
       ctx.beginPath();
       ctx.moveTo(10, 0);
@@ -556,35 +570,41 @@ export function drawEnemyBullets(ctx: CanvasRenderingContext2D, pools: GamePools
   });
   ctx.restore();
 
-  // Pass 2: Crisp dark-bordered bullet cores for crystal-clear danmaku visibility
+  // Pass 2: v16.1 Unified high-contrast white core + thick red/purple outer border
   pools.eBullets.forEachActive((b) => {
+    const isPurple =
+      b.shape === 'gravity' ||
+      b.shape === 'star' ||
+      b.color === '#c084fc' ||
+      b.color === '#a855f7' ||
+      b.color === '#e879f9' ||
+      b.color === '#818cf8' ||
+      b.color === '#d946ef';
+    const outerStroke = isPurple ? '#d946ef' : '#ff1744';
+
     ctx.save();
     ctx.translate(b.x, b.y);
     if (b.shape === 'diamond') {
       ctx.rotate(b.rot);
-      ctx.fillStyle = b.color;
-      ctx.strokeStyle = '#18040c';
-      ctx.lineWidth = 2;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = outerStroke;
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
       ctx.moveTo(b.r + 3, 0);
-      ctx.lineTo(0, -b.r * 0.8);
+      ctx.lineTo(0, -b.r * 0.85);
       ctx.lineTo(-b.r - 3, 0);
-      ctx.lineTo(0, b.r * 0.8);
+      ctx.lineTo(0, b.r * 0.85);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(0, 0, b.r * 0.44, 0, Math.PI * 2);
-      ctx.fill();
     } else if (b.shape === 'star') {
       ctx.rotate(b.rot);
-      ctx.fillStyle = b.color;
-      ctx.strokeStyle = '#18040c';
-      ctx.lineWidth = 1.8;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = outerStroke;
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
-        const rad = i % 2 === 0 ? b.r + 2.5 : b.r * 0.45;
+        const rad = i % 2 === 0 ? b.r + 2.5 : b.r * 0.48;
         const a = (Math.PI / 4) * i;
         if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
         else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
@@ -592,60 +612,44 @@ export function drawEnemyBullets(ctx: CanvasRenderingContext2D, pools: GamePools
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(0, 0, b.r * 0.42, 0, Math.PI * 2);
-      ctx.fill();
     } else if (b.shape === 'slash') {
       ctx.rotate(b.rot);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = b.color;
-      ctx.lineWidth = 7;
       ctx.lineCap = 'round';
+      ctx.strokeStyle = outerStroke;
+      ctx.lineWidth = 7.5;
       ctx.beginPath();
       ctx.arc(-b.r * 0.5, 0, b.r * 1.45, -1.05, 1.05);
       ctx.stroke();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.arc(-b.r * 0.4, 0, b.r * 1.42, -0.92, 0.92);
       ctx.stroke();
-      ctx.restore();
     } else if (b.shape === 'gravity') {
       ctx.rotate(b.rot);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = '#fb923c';
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = outerStroke;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.ellipse(0, 0, b.r * 1.75, b.r * 0.65, 0.35, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = '#c084fc';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, b.r * 1.6, b.r * 0.55, -0.65, 0, Math.PI * 2);
-      ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = '#020617';
-      ctx.strokeStyle = b.color;
-      ctx.lineWidth = 2.2;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = outerStroke;
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
-      ctx.arc(0, 0, b.r * 0.95, 0, Math.PI * 2);
+      ctx.arc(0, 0, b.r * 0.98, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     } else {
-      ctx.fillStyle = b.color;
-      ctx.strokeStyle = b.color === '#0f172a' || b.color === '#334155' ? '#f8fafc' : '#18040c';
-      ctx.lineWidth = 2;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = outerStroke;
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
       ctx.arc(0, 0, b.r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = b.color === '#f8fafc' ? '#0f172a' : '#ffffff';
-      ctx.beginPath();
-      ctx.arc(0, 0, b.r * 0.48, 0, Math.PI * 2);
-      ctx.fill();
     }
     ctx.restore();
   });
@@ -837,7 +841,11 @@ export function drawParticlesAndShockwaves(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  const novaSprite = packLoader.get('vfx_nova_shockwave');
+  const novaSprite = packLoader.getFirst(
+    'vfx_nova_shockwave',
+    'vfx_armor_break',
+    'vfx_shockwave'
+  );
   // Multi-layer additive shockwave rings (zero per-frame gradient allocation)
   pools.shockwaves.forEachActive((sw) => {
     const a = Math.max(0, sw.life / Math.max(0.001, sw.maxLife));
@@ -963,20 +971,15 @@ export function drawRadialImpactFlash(
   const easeOut = 1 - Math.pow(1 - ratio, 2);
   const cx = state.radialFlashX;
   const cy = state.radialFlashY;
-  const [r, g, b] = parseHexToRgb(state.radialFlashColor);
   const maxDist = Math.hypot(CANVAS_W, CANVAS_H);
   const waveRadius = maxDist * (0.28 + (1 - ratio) * 0.88);
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // Full-screen radial gradient burst radiating from impact epicenter
-  const radGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, waveRadius);
-  radGrad.addColorStop(0, `rgba(255,255,255,${(easeOut * 0.72).toFixed(3)})`);
-  radGrad.addColorStop(0.24, `rgba(${r},${g},${b},${(easeOut * 0.44).toFixed(3)})`);
-  radGrad.addColorStop(0.62, `rgba(${r},${g},${b},${(easeOut * 0.16).toFixed(3)})`);
-  radGrad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-  ctx.fillStyle = radGrad;
+  // Cached additive glow burst radiating from impact epicenter (zero per-frame gradient allocation)
+  drawGlowSprite(ctx, state.radialFlashColor, cx, cy, waveRadius * 0.7, easeOut * 0.62);
+  ctx.fillStyle = `rgba(255,255,255,${(easeOut * 0.2).toFixed(3)})`;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
   // Dynamic high-contrast radial sunburst speed rays on initial impact peak

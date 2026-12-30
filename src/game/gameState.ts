@@ -44,6 +44,28 @@ export interface PlayerState {
   reflectRadius: number;
   reflectFlash: number;
   reflectUltGranted: boolean;
+  hitShakeTimer: number;
+  hitFlashTimer: number;
+}
+
+export interface Player2State {
+  active: boolean;
+  alive: boolean;
+  aiTakeover: boolean;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  bank: number;
+  thrustBoost: number;
+  hp: number;
+  maxHp: number;
+  invuln: number;
+  shipId: ShipId;
+  shootCd: number;
+  subCd: number;
+  hitShakeTimer: number;
+  hitFlashTimer: number;
 }
 
 export interface PlayerAfterimage {
@@ -308,7 +330,15 @@ export interface GameState {
   tacticalKillCounter: number;
   droneShootCd: number;
   pendingChipChoices: TacticalChipId[];
+  coopActive: boolean;
+  coopTrack: 'none' | 'local' | 'peerjs' | 'webrtc';
+  coopRole: 'solo' | 'host' | 'client';
+  bipolarFocusTimer: number;
+  bipolarP1HitAt: number;
+  bipolarP2HitAt: number;
+  bipolarBurstTimer: number;
   player: PlayerState;
+  player2: Player2State;
 }
 
 export function createBackgroundProps(): BackgroundProps {
@@ -441,6 +471,13 @@ export function createInitialGameState(): GameState {
     tacticalKillCounter: 0,
     droneShootCd: 0.4,
     pendingChipChoices: [],
+    coopActive: false,
+    coopTrack: 'none',
+    coopRole: 'solo',
+    bipolarFocusTimer: 0,
+    bipolarP1HitAt: -10,
+    bipolarP2HitAt: -10,
+    bipolarBurstTimer: 0,
     player: {
       x: 140,
       y: CANVAS_H / 2,
@@ -470,6 +507,27 @@ export function createInitialGameState(): GameState {
       reflectRadius: 130,
       reflectFlash: 0,
       reflectUltGranted: false,
+      hitShakeTimer: 0,
+      hitFlashTimer: 0,
+    },
+    player2: {
+      active: false,
+      alive: false,
+      aiTakeover: false,
+      x: 140,
+      y: CANVAS_H / 2 + 88,
+      prevX: 140,
+      prevY: CANVAS_H / 2 + 88,
+      bank: 0,
+      thrustBoost: 0,
+      hp: 4,
+      maxHp: 4,
+      invuln: 0,
+      shipId: 'crimson',
+      shootCd: 0,
+      subCd: 0,
+      hitShakeTimer: 0,
+      hitFlashTimer: 0,
     },
   };
 }

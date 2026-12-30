@@ -236,5 +236,7 @@ export interface SaveData {
   lockResetV14: boolean;
   upgrades: Record<UpgradeId, number>;
   bounties: BountySaveData;
+  touchOffsetPx?: number;
+  showHitboxCore?: number;
 }
 

@@ -2,7 +2,7 @@ import { CANVAS_H, CANVAS_W, DIFFICULTY } from '../config/constants';
 import { SHIPS } from '../config/ships';
 import { STAGES } from '../config/stages';
 import { PRIMARY_WEAPONS, SECONDARY_WEAPONS, ULTIMATES, ULT_ORDER } from '../config/weapons';
-import { spawnBoss, updateBoss } from '../entities/boss';
+import { spawnBoss, triggerBipolarResonance, updateBoss } from '../entities/boss';
 import { updateEnemies } from '../entities/enemy';
 import { updateMiniBoss } from '../entities/miniBoss';
 import {
@@ -21,6 +21,7 @@ import { GameRenderer } from '../renderer/renderer';
 import { SHIP_GLOW_COLORS } from '../renderer/shipRenderer';
 import { audioSys } from '../systems/audioSystem';
 import { trackBountyStageClear } from '../systems/bountySystem';
+import { coopSys } from '../systems/coopSystem';
 import { updateGrazeFeverTimers } from '../systems/grazeFeverSystem';
 import { InputSystem, type GamepadMoveVector } from '../systems/inputSystem';
 import { saveSys } from '../systems/saveSystem';
@@ -96,7 +97,10 @@ export interface EngineUIHooks {
   onGameOver: (summary: GameOverSummary) => void;
   onPauseChanged: (paused: boolean) => void;
   onGamepadChanged?: (connected: boolean, name: string) => void;
+  onReturnToLobby?: () => void;
 }
+
+const SESSION_STORAGE_KEY = 'raiden_sky_storm_session_v16';
 
 let globalRafId: number | null = null;
 
@@ -111,6 +115,8 @@ export class GameEngine {
   private rafId: number | null = null;
   private hooks: EngineUIHooks | null = null;
   private reflectUiSyncCd = 0;
+  private sessionSaveCd = 2.0;
+  private lastClientInputAt = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     const isMobile =
@@ -129,6 +135,10 @@ export class GameEngine {
       onTriggerUlt: () => this.triggerPlayerUlt(),
       onTriggerReflect: () => this.triggerPlayerReflect(),
       onAutoPause: () => this.autoPauseGame(),
+      onOrientationPause: () => {
+        this.saveSessionSnapshot();
+        this.autoPauseGame();
+      },
       onCycleUlt: () => this.cycleUlt(),
       onTogglePause: () => this.togglePause(),
       onGamepadChange: (connected, name) => {
@@ -309,6 +319,8 @@ export class GameEngine {
         reflectRadius: 130,
         reflectFlash: 0,
         reflectUltGranted: false,
+        hitShakeTimer: 0,
+        hitFlashTimer: 0,
       };
     } else {
       s.player.maxHp = shipMaxHp;
@@ -320,6 +332,8 @@ export class GameEngine {
       s.player.reflectTimer = 0;
       s.player.reflectFlash = 0;
       s.player.reflectUltGranted = false;
+      s.player.hitShakeTimer = 0;
+      s.player.hitFlashTimer = 0;
       if (!isBossRush) {
         const healAmt = s.diffKey === 'hell' ? 1 : 2;
         s.player.hp = Math.min(shipMaxHp, s.player.hp + healAmt);
@@ -333,6 +347,21 @@ export class GameEngine {
     }
 
     this.pools.clearAll();
+    s.bipolarFocusTimer = 0;
+    s.bipolarP1HitAt = -10;
+    s.bipolarP2HitAt = -10;
+    s.bipolarBurstTimer = 0;
+    s.player2.alive = s.coopActive;
+    s.player2.active = s.coopActive;
+    s.player2.x = 140;
+    s.player2.y = Math.min(CANVAS_H - 40, CANVAS_H / 2 + 88);
+    s.player2.prevX = s.player2.x;
+    s.player2.prevY = s.player2.y;
+    s.player2.hp = shipMaxHp;
+    s.player2.maxHp = shipMaxHp;
+    s.player2.hitShakeTimer = 0;
+    s.player2.hitFlashTimer = 0;
+
     if (isBossRush) {
       showBanner(s, `🔥 BOSS RUSH ${st.id}/20：${st.boss.name} 來襲！`);
       spawnBoss(s);
@@ -346,11 +375,24 @@ export class GameEngine {
     this.hooks?.onUpdateReflectBtn?.();
   }
 
-  togglePause(): boolean {
+  togglePause(fromRemote = false): boolean {
     this.state.paused = !this.state.paused;
     audioSys.setPaused(this.state.paused);
+    if (!fromRemote && this.state.coopActive) {
+      coopSys.sendPauseRequest(this.state.paused);
+    }
+    if (this.state.paused) {
+      this.saveSessionSnapshot();
+    }
     this.hooks?.onPauseChanged(this.state.paused);
     return this.state.paused;
+  }
+
+  setPausedFromRemote(paused: boolean): void {
+    if (!this.state.running || this.state.paused === paused) return;
+    this.state.paused = paused;
+    audioSys.setPaused(paused);
+    this.hooks?.onPauseChanged(paused);
   }
 
   autoPauseGame(): void {
@@ -358,8 +400,106 @@ export class GameEngine {
     if (this.state.running && !this.state.paused) {
       this.state.paused = true;
       audioSys.setPaused(true);
+      this.saveSessionSnapshot();
       this.hooks?.onPauseChanged(true);
     }
+  }
+
+  saveSessionSnapshot(): void {
+    if (!this.state.running || typeof sessionStorage === 'undefined') return;
+    try {
+      const snap = {
+        stageIdx: this.state.stageIdx,
+        score: this.state.score,
+        stageElapsed: this.state.stageElapsed,
+        mode: this.state.mode,
+        diffKey: this.state.diffKey,
+        selectedShip: this.state.selectedShip,
+        hp: this.state.player.hp,
+        weaponLv: this.state.player.weaponLv,
+        primary: this.state.player.primary,
+        secondary: this.state.player.secondary,
+        ultType: this.state.player.ultType,
+        ultStocks: this.state.player.ultStocks,
+        px: this.state.player.x,
+        py: this.state.player.y,
+        savedAt: Date.now(),
+      };
+      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(snap));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  hasSessionSnapshot(): boolean {
+    if (typeof sessionStorage === 'undefined') return false;
+    try {
+      return Boolean(sessionStorage.getItem(SESSION_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  }
+
+  clearSessionSnapshot(): void {
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  restoreSessionSnapshot(): boolean {
+    if (typeof sessionStorage === 'undefined') return false;
+    try {
+      const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return false;
+      const snap = JSON.parse(raw) as Record<string, unknown>;
+      const stageIdx = Number.isFinite(Number(snap.stageIdx)) ? Number(snap.stageIdx) : 0;
+      const diffKey = (snap.diffKey as DifficultyKey) || 'normal';
+      this.state.diffKey = DIFFICULTY[diffKey] ? diffKey : 'normal';
+      this.state.diff = DIFFICULTY[this.state.diffKey];
+      this.state.mode = snap.mode === 'boss_rush' ? 'boss_rush' : 'campaign';
+      if (snap.selectedShip && SHIPS[snap.selectedShip as ShipId]) {
+        this.state.selectedShip = snap.selectedShip as ShipId;
+      }
+      this.loadStage(stageIdx, false, this.state.mode === 'boss_rush');
+      this.state.score = Number.isFinite(Number(snap.score)) ? Number(snap.score) : 0;
+      this.state.stageElapsed = Number.isFinite(Number(snap.stageElapsed))
+        ? Number(snap.stageElapsed)
+        : 0;
+      if (Number.isFinite(Number(snap.hp))) {
+        this.state.player.hp = Math.max(1, Math.min(this.state.player.maxHp, Number(snap.hp)));
+      }
+      if (Number.isFinite(Number(snap.weaponLv))) {
+        this.state.player.weaponLv = Math.max(1, Math.min(5, Number(snap.weaponLv)));
+      }
+      if (snap.primary) this.state.player.primary = snap.primary as PrimaryWeaponId;
+      if (snap.secondary) this.state.player.secondary = snap.secondary as SecondaryWeaponId;
+      if (snap.ultType) this.state.player.ultType = snap.ultType as UltId;
+      if (Number.isFinite(Number(snap.ultStocks))) {
+        this.state.player.ultStocks = Math.max(0, Math.min(3, Number(snap.ultStocks)));
+      }
+      if (Number.isFinite(Number(snap.px))) this.state.player.x = Number(snap.px);
+      if (Number.isFinite(Number(snap.py))) this.state.player.y = Number(snap.py);
+      showBanner(this.state, '♻️ 已恢復先前中斷的戰局進度！');
+      this.hooks?.onSyncArmory();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  returnToLobby(): void {
+    this.state.running = false;
+    this.state.paused = false;
+    this.state.boss = null;
+    this.state.miniBoss = null;
+    this.state.ultActive = null;
+    this.pools.clearAll();
+    this.clearSessionSnapshot();
+    this.hooks?.onPauseChanged(false);
+    this.hooks?.onReturnToLobby?.();
   }
 
   triggerPlayerUlt(): void {
@@ -436,6 +576,36 @@ export class GameEngine {
     audioSys.bossWarningSiren();
   }
 
+  triggerBipolarResonanceTest(): void {
+    if (!this.state.running) return;
+    if (!this.state.boss) {
+      this.pools.enemies.clear();
+      this.pools.hazards.clear();
+      this.state.miniBoss = null;
+      this.state.miniBossSpawned = true;
+      this.state.scheduledEvents = [];
+      this.state.stageElapsed = currentStage(this.state).duration;
+      this.state.wave = 5;
+      spawnBoss(this.state);
+      const spawnedBoss = this.state.boss as GameState['boss'];
+      if (spawnedBoss) {
+        spawnedBoss.x = spawnedBoss.targetX;
+      }
+    }
+    if (!this.state.coopActive) {
+      this.state.coopActive = true;
+      this.state.player2.alive = true;
+      this.state.player2.active = true;
+      this.state.player2.aiTakeover = true;
+      this.state.player2.x = this.state.player.x;
+      this.state.player2.y = Math.min(CANVAS_H - 40, this.state.player.y + 72);
+    }
+    this.state.paused = false;
+    audioSys.setPaused(false);
+    this.hooks?.onPauseChanged(false);
+    triggerBipolarResonance(this.state, this.pools);
+  }
+
   private handlePlayerDamage = (): void => {
     damagePlayer(this.state, this.pools, () => this.onGameOver());
   };
@@ -457,6 +627,9 @@ export class GameEngine {
 
     const st = currentStage(s);
     const isFinal = s.stageIdx >= STAGES.length - 1;
+    if (isFinal) {
+      this.clearSessionSnapshot();
+    }
     const isBossRush = s.mode === 'boss_rush';
     const stagePts = Math.max(0, s.score - s.stageScoreStart);
 
@@ -550,6 +723,7 @@ export class GameEngine {
     const s = this.state;
     s.running = false;
     s.scheduledEvents = [];
+    this.clearSessionSnapshot();
     audioSys.stopBgm();
     saveSys.recordScore(s.score);
 
@@ -623,7 +797,17 @@ export class GameEngine {
 
     const p = s.player;
     if (p.invuln > 0) p.invuln -= simDt;
+    if (p.hitShakeTimer > 0) p.hitShakeTimer = Math.max(0, p.hitShakeTimer - dt);
+    if (p.hitFlashTimer > 0) p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
+    if (s.bipolarBurstTimer > 0) s.bipolarBurstTimer = Math.max(0, s.bipolarBurstTimer - dt);
     if (p.muzzleFlashTimer > 0) p.muzzleFlashTimer = Math.max(0, p.muzzleFlashTimer - simDt);
+
+    // 2-second sessionStorage autosave (prevents losing progress on mobile rotation/reload)
+    this.sessionSaveCd -= dt;
+    if (this.sessionSaveCd <= 0) {
+      this.sessionSaveCd = 2.0;
+      this.saveSessionSnapshot();
+    }
     if (p.reflectFlash > 0) p.reflectFlash = Math.max(0, p.reflectFlash - dt);
     const hadReflectState = p.reflectCd > 0 || p.reflectTimer > 0;
     if (p.reflectTimer > 0) p.reflectTimer = Math.max(0, p.reflectTimer - simDt);
@@ -754,6 +938,42 @@ export class GameEngine {
     updateBoss(s, this.pools, simDt, this.handlePlayerDamage, () => this.onStageClear());
     updateEnemyBullets(s, this.pools, simDt, this.handlePlayerDamage, this.handleUltChanged);
     updateItems(s, this.pools, simDt, this.handleSyncArmory, this.handleUltChanged);
+    this.updatePlayer2(simDt);
+    if (s.coopActive && s.boss && !s.boss.dying) {
+      const bothHitting =
+        s.time - s.bipolarP1HitAt < 0.35 && s.time - s.bipolarP2HitAt < 0.35;
+      if (bothHitting) {
+        s.bipolarFocusTimer += simDt;
+        if (s.bipolarFocusTimer >= 1.5) {
+          triggerBipolarResonance(s, this.pools);
+        }
+      } else {
+        s.bipolarFocusTimer = Math.max(0, s.bipolarFocusTimer - simDt * 1.4);
+      }
+    } else {
+      s.bipolarFocusTimer = Math.max(0, s.bipolarFocusTimer - simDt * 2);
+    }
+    if (s.coopActive && coopSys.connected && coopSys.role === 'host') {
+      coopSys.sendSnapshotThrottled({
+        p1x: p.x,
+        p1y: p.y,
+        p2x: s.player2.x,
+        p2y: s.player2.y,
+        score: s.score,
+        stageIdx: s.stageIdx,
+        paused: s.paused,
+        bossHp: s.boss?.hp,
+        bossBars: s.boss?.barsLeft,
+        bipolarFocus: s.bipolarFocusTimer,
+        bipolarBurst: s.bipolarBurstTimer,
+      });
+    } else if (s.coopActive && coopSys.connected && coopSys.role === 'client') {
+      const now = performance.now();
+      if (now - this.lastClientInputAt >= 50) {
+        this.lastClientInputAt = now;
+        coopSys.sendMessage({ type: 'input', payload: { x: p.x, y: p.y } });
+      }
+    }
     audioSys.syncBgmIntensity(s.feverTimer > 0, Boolean(s.boss && !s.boss.dying && s.boss.berserk));
 
     // Pooled VFX updates
@@ -793,5 +1013,70 @@ export class GameEngine {
       }
       ft.y += ft.vy * simDt;
     });
+  }
+
+  private updatePlayer2(simDt: number): void {
+    const s = this.state;
+    const p2 = s.player2;
+    if (!s.coopActive || !p2.alive) return;
+
+    if (p2.invuln > 0) p2.invuln -= simDt;
+    if (p2.hitShakeTimer > 0) p2.hitShakeTimer = Math.max(0, p2.hitShakeTimer - simDt);
+    if (p2.hitFlashTimer > 0) p2.hitFlashTimer = Math.max(0, p2.hitFlashTimer - simDt);
+
+    const kSpd = 380;
+    if (coopSys.connected && coopSys.role === 'host' && coopSys.remoteInput && !p2.aiTakeover) {
+      p2.x += (coopSys.remoteInput.x - p2.x) * Math.min(1, simDt * 14);
+      p2.y += (coopSys.remoteInput.y - p2.y) * Math.min(1, simDt * 14);
+    } else if (p2.aiTakeover) {
+      // AI Wingman: smoothly escort near 1P and align Y with Boss when present
+      const targetX = Math.max(60, Math.min(CANVAS_W * 0.45, s.player.x + 28));
+      const targetY = s.boss && !s.boss.dying
+        ? s.boss.y
+        : Math.max(40, Math.min(CANVAS_H - 40, s.player.y + 64));
+      p2.x += (targetX - p2.x) * Math.min(1, simDt * 3.5);
+      p2.y += (targetY - p2.y) * Math.min(1, simDt * 4.0);
+    } else {
+      // Local 2P: Gamepad 2 + I/J/K/L keys (multi-touch writes p2.x/p2.y directly)
+      const gp2 = this.input.pollGamepad2();
+      const kb2 = this.input.getP2KeyboardIntent();
+      p2.x += (gp2.moveX + kb2.x) * kSpd * simDt;
+      p2.y += (gp2.moveY + kb2.y) * kSpd * simDt;
+    }
+
+    p2.x = Math.max(28, Math.min(CANVAS_W - 40, p2.x));
+    p2.y = Math.max(26, Math.min(CANVAS_H - 26, p2.y));
+
+    const safeDt = Math.max(0.001, simDt);
+    const vyEst = (p2.y - p2.prevY) / safeDt;
+    const vxEst = (p2.x - p2.prevX) / safeDt;
+    p2.bank += (Math.max(-1, Math.min(1, vyEst / 260)) - p2.bank) * Math.min(1, simDt * 12);
+    p2.thrustBoost += (Math.max(0, Math.min(1, vxEst / 260)) - p2.thrustBoost) * Math.min(1, simDt * 10);
+    p2.prevX = p2.x;
+    p2.prevY = p2.y;
+
+    p2.shootCd -= simDt;
+    if (p2.shootCd <= 0) {
+      p2.shootCd = 0.14;
+      for (const oy of [-8, 8]) {
+        this.pools.pBullets.spawn((b) => {
+          b.x = p2.x + 24;
+          b.y = p2.y + oy;
+          b.vx = 980;
+          b.vy = 0;
+          b.dmg = 1.6;
+          b.type = 'vulcan';
+          b.r = 5;
+          b.life = 1.8;
+          b.pierce = false;
+          b.hitIds = null;
+          b.aoe = 0;
+          b.burn = 0;
+          b.pierceDef = 0;
+          b.color = '#fbbf24';
+          b.owner = 2;
+        });
+      }
+    }
   }
 }

@@ -136,6 +136,14 @@ class RemotePackLoader {
     return this.sprites[id] || null;
   }
 
+  public getFirst(...ids: string[]): HTMLImageElement | HTMLCanvasElement | null {
+    for (const id of ids) {
+      const s = this.sprites[id];
+      if (s) return s;
+    }
+    return null;
+  }
+
   public getDataUrl(id: string): string | null {
     return this.dataUrls[id] || null;
   }

@@ -7,6 +7,7 @@ export interface InputCallbacks {
   onTriggerUlt: () => void;
   onTriggerReflect?: () => void;
   onAutoPause: () => void;
+  onOrientationPause?: () => void;
   onCycleUlt?: () => void;
   onTogglePause?: () => void;
   onGamepadChange?: (connected: boolean, name: string) => void;
@@ -28,9 +29,15 @@ function isButtonPressed(gp: Gamepad, idx: number): boolean {
 export class InputSystem {
   readonly keys: Record<string, boolean> = {};
   private touchId: number | null = null;
+  private touch2Id: number | null = null;
   private lastTouchX = 0;
   private lastTouchY = 0;
+  private lastTouch2X = 0;
+  private lastTouch2Y = 0;
   private mouseDown = false;
+  private lastViewportW = typeof window !== 'undefined' ? window.innerWidth : 0;
+  private lastIsPortrait =
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false;
 
   // Gamepad edge-trigger state
   private prevUltPressed = false;
@@ -54,6 +61,7 @@ export class InputSystem {
 
   resetPointer(): void {
     this.touchId = null;
+    this.touch2Id = null;
     this.mouseDown = false;
   }
 
@@ -172,6 +180,56 @@ export class InputSystem {
     return { moveX, moveY, connected: true };
   }
 
+  /** Polls a second Bluetooth/USB controller (index 1) for 2P movement in local co-op */
+  pollGamepad2(): GamepadMoveVector {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return { moveX: 0, moveY: 0, connected: false };
+    }
+    const pads = navigator.getGamepads();
+    const activeList: Gamepad[] = [];
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (p && p.connected) activeList.push(p);
+    }
+    const p2Pad = activeList.length >= 2 ? activeList[1] : null;
+    if (!p2Pad) {
+      return { moveX: 0, moveY: 0, connected: false };
+    }
+    let rawX = p2Pad.axes[0] ?? 0;
+    let rawY = p2Pad.axes[1] ?? 0;
+    if (Math.abs(rawX) < GAMEPAD_DEADZONE) rawX = 0;
+    if (Math.abs(rawY) < GAMEPAD_DEADZONE) rawY = 0;
+    let dpadX = 0;
+    let dpadY = 0;
+    if (isButtonPressed(p2Pad, 14)) dpadX -= 1;
+    if (isButtonPressed(p2Pad, 15)) dpadX += 1;
+    if (isButtonPressed(p2Pad, 12)) dpadY -= 1;
+    if (isButtonPressed(p2Pad, 13)) dpadY += 1;
+    let moveX = Math.abs(rawX) > 0 ? rawX : dpadX;
+    let moveY = Math.abs(rawY) > 0 ? rawY : dpadY;
+    const mag = Math.hypot(moveX, moveY);
+    if (mag > 1) {
+      moveX /= mag;
+      moveY /= mag;
+    }
+    return { moveX, moveY, connected: true };
+  }
+
+  getP2KeyboardIntent(): { x: number; y: number } {
+    let dx = 0;
+    let dy = 0;
+    if (this.keys['KeyJ']) dx -= 1;
+    if (this.keys['KeyL']) dx += 1;
+    if (this.keys['KeyI']) dy -= 1;
+    if (this.keys['KeyK']) dy += 1;
+    const mag = Math.hypot(dx, dy);
+    if (mag > 1) {
+      dx /= mag;
+      dy /= mag;
+    }
+    return { x: dx, y: dy };
+  }
+
   private getCanvasScale(): { sx: number; sy: number } {
     const rect = this.canvas.getBoundingClientRect();
     return {
@@ -223,11 +281,45 @@ export class InputSystem {
         if (!this.state.running || this.state.paused) return;
         e.preventDefault();
         audioSys.init();
-        if (this.touchId === null && e.changedTouches.length > 0) {
-          const t = e.changedTouches[0];
-          this.touchId = t.identifier;
-          this.lastTouchX = t.clientX;
-          this.lastTouchY = t.clientY;
+        const rect = this.canvas.getBoundingClientRect();
+        const midX = rect.left + rect.width * 0.5;
+        const isLocalCoop = this.state.coopActive && this.state.coopTrack === 'local';
+        const offsetPx = Number.isFinite(saveSys.data.touchOffsetPx)
+          ? Number(saveSys.data.touchOffsetPx)
+          : 48;
+        const { sx, sy } = this.getCanvasScale();
+
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (isLocalCoop && t.clientX >= midX && this.touch2Id === null) {
+            this.touch2Id = t.identifier;
+            this.lastTouch2X = t.clientX;
+            this.lastTouch2Y = t.clientY;
+            if (offsetPx > 0) {
+              this.state.player2.x = Math.max(
+                28,
+                Math.min(CANVAS_W - 40, (t.clientX - rect.left) * sx)
+              );
+              this.state.player2.y = Math.max(
+                26,
+                Math.min(CANVAS_H - 26, (t.clientY - rect.top) * sy - offsetPx)
+              );
+            }
+          } else if (this.touchId === null) {
+            this.touchId = t.identifier;
+            this.lastTouchX = t.clientX;
+            this.lastTouchY = t.clientY;
+            if (offsetPx > 0) {
+              this.state.player.x = Math.max(
+                28,
+                Math.min(CANVAS_W - 40, (t.clientX - rect.left) * sx)
+              );
+              this.state.player.y = Math.max(
+                26,
+                Math.min(CANVAS_H - 26, (t.clientY - rect.top) * sy - offsetPx)
+              );
+            }
+          }
         }
       },
       { passive: false }
@@ -236,25 +328,64 @@ export class InputSystem {
     this.canvas.addEventListener(
       'touchmove',
       (e) => {
-        if (!this.state.running || this.state.paused || this.touchId === null) return;
+        if (!this.state.running || this.state.paused) return;
+        if (this.touchId === null && this.touch2Id === null) return;
         e.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+        const { sx, sy } = this.getCanvasScale();
+        const offsetPx = Number.isFinite(saveSys.data.touchOffsetPx)
+          ? Number(saveSys.data.touchOffsetPx)
+          : 48;
+        const sens =
+          (this.state.selectedShip === 'valkyrie' ? 1.22 : 1.12) *
+          (1 + saveSys.getUpg('spd') * 0.025);
+
         for (let i = 0; i < e.changedTouches.length; i++) {
           const t = e.changedTouches[i];
           if (t.identifier === this.touchId) {
-            const { sx, sy } = this.getCanvasScale();
-            const sens =
-              (this.state.selectedShip === 'valkyrie' ? 1.22 : 1.12) *
-              (1 + saveSys.getUpg('spd') * 0.025);
-            this.state.player.x = Math.max(
-              28,
-              Math.min(CANVAS_W - 40, this.state.player.x + (t.clientX - this.lastTouchX) * sx * sens)
-            );
-            this.state.player.y = Math.max(
-              26,
-              Math.min(CANVAS_H - 26, this.state.player.y + (t.clientY - this.lastTouchY) * sy * sens)
-            );
+            if (offsetPx > 0) {
+              this.state.player.x = Math.max(
+                28,
+                Math.min(CANVAS_W - 40, (t.clientX - rect.left) * sx)
+              );
+              this.state.player.y = Math.max(
+                26,
+                Math.min(CANVAS_H - 26, (t.clientY - rect.top) * sy - offsetPx)
+              );
+            } else {
+              this.state.player.x = Math.max(
+                28,
+                Math.min(CANVAS_W - 40, this.state.player.x + (t.clientX - this.lastTouchX) * sx * sens)
+              );
+              this.state.player.y = Math.max(
+                26,
+                Math.min(CANVAS_H - 26, this.state.player.y + (t.clientY - this.lastTouchY) * sy * sens)
+              );
+            }
             this.lastTouchX = t.clientX;
             this.lastTouchY = t.clientY;
+          } else if (t.identifier === this.touch2Id) {
+            if (offsetPx > 0) {
+              this.state.player2.x = Math.max(
+                28,
+                Math.min(CANVAS_W - 40, (t.clientX - rect.left) * sx)
+              );
+              this.state.player2.y = Math.max(
+                26,
+                Math.min(CANVAS_H - 26, (t.clientY - rect.top) * sy - offsetPx)
+              );
+            } else {
+              this.state.player2.x = Math.max(
+                28,
+                Math.min(CANVAS_W - 40, this.state.player2.x + (t.clientX - this.lastTouch2X) * sx * sens)
+              );
+              this.state.player2.y = Math.max(
+                26,
+                Math.min(CANVAS_H - 26, this.state.player2.y + (t.clientY - this.lastTouch2Y) * sy * sens)
+              );
+            }
+            this.lastTouch2X = t.clientX;
+            this.lastTouch2Y = t.clientY;
           }
         }
       },
@@ -263,14 +394,15 @@ export class InputSystem {
 
     this.canvas.addEventListener('touchend', (e) => {
       for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === this.touchId) {
-          this.touchId = null;
-        }
+        const id = e.changedTouches[i].identifier;
+        if (id === this.touchId) this.touchId = null;
+        if (id === this.touch2Id) this.touch2Id = null;
       }
     });
 
     this.canvas.addEventListener('touchcancel', () => {
       this.touchId = null;
+      this.touch2Id = null;
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
@@ -310,6 +442,24 @@ export class InputSystem {
     window.addEventListener('blur', () => {
       this.resetPointer();
       this.callbacks.onAutoPause();
+    });
+
+    window.addEventListener('orientationchange', () => {
+      this.resetPointer();
+      this.lastViewportW = window.innerWidth;
+      this.lastIsPortrait = window.innerHeight > window.innerWidth;
+      this.callbacks.onOrientationPause?.();
+    });
+
+    window.addEventListener('resize', () => {
+      const nowW = window.innerWidth;
+      const nowPortrait = window.innerHeight > window.innerWidth;
+      if (nowPortrait !== this.lastIsPortrait || Math.abs(nowW - this.lastViewportW) > 40) {
+        this.lastViewportW = nowW;
+        this.lastIsPortrait = nowPortrait;
+        this.resetPointer();
+        this.callbacks.onOrientationPause?.();
+      }
     });
   }
 }

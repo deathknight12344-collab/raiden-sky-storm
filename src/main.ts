@@ -12,6 +12,7 @@ function bootstrap(): void {
 
   spriteLoader.preloadShips();
   audioSys.preloadBgm();
+  audioSys.startLobbyBgm();
   const engine = new GameEngine(canvas);
   new UIManager(engine);
   engine.startLoop();

@@ -24,9 +24,11 @@ import type {
   UltId,
   UpgradeId,
 } from '../game/types';
+import { showBanner } from '../game/gameState';
 import { drawPlayerShip } from '../renderer/shipRenderer';
 import { spriteLoader } from '../renderer/spriteLoader';
 import { audioSys } from '../systems/audioSystem';
+import { coopSys, getUrlRoomCode } from '../systems/coopSystem';
 import { getAtkMul } from '../systems/grazeFeverSystem';
 import { bindInstantButton } from '../systems/inputSystem';
 import { packLoader } from '../systems/packLoader';
@@ -50,21 +52,38 @@ export class UIManager {
       onPauseChanged: (paused) => {
         const btn = document.getElementById('btn-pause');
         if (btn) btn.textContent = paused ? '繼續' : '暫停';
+        const pauseOverlay = document.getElementById('screen-pause');
+        if (pauseOverlay) {
+          pauseOverlay.classList.toggle('hidden', !paused || !this.engine.state.running);
+        }
+        this.syncPauseOverlayUI();
       },
       onGamepadChanged: (connected) => {
         this.syncGamepadUI(connected);
       },
+      onReturnToLobby: () => this.showStartScreen(),
     });
 
     this.bindStaticControls();
+    this.setupCoopCallbacks();
     this.buildArmoryUI();
     this.renderShipSelectUI();
     this.renderStartStageButtons();
     this.syncStartUltButtons();
     this.syncAudioUI();
+    this.syncPauseOverlayUI();
     this.syncGamepadUI(this.engine.input.isGamepadConnected());
     spriteLoader.onShipSpriteLoaded(() => this.renderShipSelectUI());
     audioSys.onStateChange(() => this.syncAudioUI());
+
+    // ?room=XXXX one-click auto-join
+    const urlRoom = getUrlRoomCode();
+    if (urlRoom.length === 4) {
+      const input = document.getElementById('coop-room-input') as HTMLInputElement | null;
+      if (input) input.value = urlRoom;
+      document.getElementById('screen-coop')?.classList.remove('hidden');
+      void coopSys.joinPeerRoom(urlRoom);
+    }
   }
 
   private syncGamepadUI(connected: boolean): void {
@@ -114,6 +133,84 @@ export class UIManager {
       }
       badge.classList.toggle('mp3', isMp3);
     }
+
+    const trackNameEl = document.getElementById('audio-track-name');
+    if (trackNameEl) {
+      trackNameEl.textContent =
+        mode === 'mp3'
+          ? audioSys.getActiveTrackTitle()
+          : audioSys.getCurrentSynthTrackInfo().title;
+    }
+  }
+
+  private syncPauseOverlayUI(): void {
+    const offsetBtn = document.getElementById('btn-toggle-touch-offset');
+    if (offsetBtn) {
+      offsetBtn.textContent = `👆 指尖偏移 +48px：${saveSys.isTouchOffsetEnabled() ? '開' : '關'}`;
+    }
+    const coreBtn = document.getElementById('btn-toggle-hitbox-core');
+    if (coreBtn) {
+      coreBtn.textContent = `🎯 核心判定點：${saveSys.isHitboxCoreEnabled() ? '開' : '關'}`;
+    }
+    const statusEl = document.getElementById('pause-coop-status');
+    if (statusEl) {
+      const s = this.engine.state;
+      if (s.coopActive) {
+        const trackLabel =
+          s.coopTrack === 'local'
+            ? '軌 1 同機/手把/雙分頁'
+            : s.coopTrack === 'peerjs'
+              ? '軌 2 PeerJS 跨機'
+              : '軌 3 WebRTC 手動 SDP';
+        statusEl.textContent = `🤝 雙人合作中（${trackLabel}・1.5x 難度）`;
+      } else {
+        statusEl.textContent = '單人出擊模式';
+      }
+    }
+  }
+
+  private setupCoopCallbacks(): void {
+    coopSys.setCallbacks({
+      onStatus: (msg, track, role, connected) => {
+        const msgEl = document.getElementById('coop-status-msg');
+        if (msgEl) msgEl.textContent = msg;
+        const badge = document.getElementById('coop-status-badge');
+        if (badge) {
+          badge.textContent = connected ? '已連線' : '未連線';
+          badge.classList.toggle('mp3', connected);
+        }
+        const discBtn = document.getElementById('btn-coop-disconnect');
+        if (discBtn) discBtn.classList.toggle('hidden', !connected && track === 'none');
+        const s = this.engine.state;
+        s.coopActive = connected;
+        s.coopTrack = track;
+        s.coopRole = role;
+        if (connected) {
+          s.player2.aiTakeover = false;
+          s.player2.alive = true;
+          s.player2.active = true;
+        }
+        this.syncPauseOverlayUI();
+      },
+      onPauseRequest: (paused) => {
+        this.engine.setPausedFromRemote(paused);
+      },
+      onTimeoutSuggestManual: () => {
+        document.getElementById('coop-timeout-hint')?.classList.remove('hidden');
+      },
+      onClientDisconnected: () => {
+        const s = this.engine.state;
+        s.player2.aiTakeover = true;
+        if (s.running) {
+          showBanner(s, '🤖 2P 斷線，AI 僚機已自動接管！');
+        }
+      },
+      onHostDisconnected: () => {
+        coopSys.disconnect();
+        this.engine.state.coopActive = false;
+        this.engine.returnToLobby();
+      },
+    });
   }
 
   private bindStaticControls(): void {
@@ -226,8 +323,132 @@ export class UIManager {
       audioSys.toggleTrackMode();
       this.syncAudioUI();
     });
+    document.getElementById('btn-audio-audition')?.addEventListener('click', () => {
+      audioSys.auditionNextTrack();
+      this.syncAudioUI();
+    });
     bindInstantButton('btn-pause', () => {
       this.engine.togglePause();
+    });
+
+    // Pause menu overlay controls
+    document.getElementById('btn-pause-resume')?.addEventListener('click', () => {
+      this.engine.togglePause();
+    });
+    document.getElementById('btn-toggle-touch-offset')?.addEventListener('click', () => {
+      saveSys.toggleTouchOffset();
+      this.syncPauseOverlayUI();
+    });
+    document.getElementById('btn-toggle-hitbox-core')?.addEventListener('click', () => {
+      saveSys.toggleHitboxCore();
+      this.syncPauseOverlayUI();
+    });
+    document.getElementById('btn-pause-jump-boss')?.addEventListener('click', () => {
+      if (this.engine.state.paused) this.engine.togglePause();
+      this.engine.jumpToBossTest();
+    });
+    document.getElementById('btn-pause-test-bipolar')?.addEventListener('click', () => {
+      this.engine.triggerBipolarResonanceTest();
+    });
+    document.getElementById('btn-pause-lobby')?.addEventListener('click', () => {
+      this.engine.returnToLobby();
+    });
+
+    // Resume interrupted session
+    document.getElementById('btn-resume-session')?.addEventListener('click', () => {
+      this.engine.restoreSessionSnapshot();
+    });
+
+    // 3-Track Co-op Modal controls
+    document.getElementById('btn-open-coop')?.addEventListener('click', () => {
+      document.getElementById('screen-coop')?.classList.remove('hidden');
+    });
+    document.getElementById('btn-coop-close')?.addEventListener('click', () => {
+      document.getElementById('screen-coop')?.classList.add('hidden');
+    });
+    document.getElementById('btn-coop-local')?.addEventListener('click', () => {
+      coopSys.startLocalCoop('multitouch', 'host');
+      this.engine.state.coopActive = true;
+      this.engine.state.coopTrack = 'local';
+      this.engine.state.coopRole = 'host';
+      this.syncPauseOverlayUI();
+    });
+    document.getElementById('btn-coop-dualtab-host')?.addEventListener('click', () => {
+      coopSys.startLocalCoop('dual_tab', 'host');
+    });
+    document.getElementById('btn-coop-dualtab-join')?.addEventListener('click', () => {
+      coopSys.startLocalCoop('dual_tab', 'client');
+    });
+    document.getElementById('btn-coop-peer-host')?.addEventListener('click', async () => {
+      document.getElementById('coop-timeout-hint')?.classList.add('hidden');
+      const res = await coopSys.hostPeerRoom();
+      if (res) {
+        document.getElementById('coop-share-row')?.classList.remove('hidden');
+        const disp = document.getElementById('coop-room-code-display');
+        if (disp) disp.textContent = `房號：${res.code}`;
+      }
+    });
+    document.getElementById('btn-coop-copy-link')?.addEventListener('click', async () => {
+      if (!coopSys.shareLink) return;
+      try {
+        await navigator.clipboard.writeText(coopSys.shareLink);
+        const btn = document.getElementById('btn-coop-copy-link');
+        if (btn) btn.textContent = '✅ 已複製連結';
+        window.setTimeout(() => {
+          if (btn) btn.textContent = '📋 複製邀請連結';
+        }, 1800);
+      } catch {
+        // Fallback: select room input
+        const input = document.getElementById('coop-room-input') as HTMLInputElement | null;
+        if (input) {
+          input.value = coopSys.shareLink;
+          input.select();
+        }
+      }
+    });
+    document.getElementById('btn-coop-peer-join')?.addEventListener('click', async () => {
+      document.getElementById('coop-timeout-hint')?.classList.add('hidden');
+      const input = document.getElementById('coop-room-input') as HTMLInputElement | null;
+      await coopSys.joinPeerRoom(input?.value || '');
+    });
+    document.getElementById('btn-coop-sdp-offer')?.addEventListener('click', async () => {
+      const box = document.getElementById('coop-sdp-box') as HTMLTextAreaElement | null;
+      const code = await coopSys.createManualOffer();
+      if (box) {
+        box.value = code;
+        box.select();
+      }
+      try {
+        await navigator.clipboard.writeText(code);
+      } catch {
+        // ignore clipboard denial
+      }
+    });
+    document.getElementById('btn-coop-sdp-answer')?.addEventListener('click', async () => {
+      const box = document.getElementById('coop-sdp-box') as HTMLTextAreaElement | null;
+      if (!box || !box.value.trim()) return;
+      const answer = await coopSys.acceptManualOfferAndCreateAnswer(box.value);
+      box.value = answer;
+      box.select();
+      try {
+        await navigator.clipboard.writeText(answer);
+      } catch {
+        // ignore clipboard denial
+      }
+    });
+    document.getElementById('btn-coop-sdp-finish')?.addEventListener('click', async () => {
+      const box = document.getElementById('coop-sdp-box') as HTMLTextAreaElement | null;
+      if (!box || !box.value.trim()) return;
+      await coopSys.completeManualAnswer(box.value);
+    });
+    document.getElementById('btn-coop-disconnect')?.addEventListener('click', () => {
+      coopSys.disconnect();
+      this.engine.state.coopActive = false;
+      this.engine.state.coopTrack = 'none';
+      this.engine.state.coopRole = 'solo';
+      document.getElementById('coop-share-row')?.classList.add('hidden');
+      document.getElementById('coop-timeout-hint')?.classList.add('hidden');
+      this.syncPauseOverlayUI();
     });
   }
 
@@ -410,6 +631,8 @@ export class UIManager {
     if (cEl) cEl.textContent = `🪙 金幣：${saveSys.data.coins.toLocaleString()}`;
     const brEl = document.getElementById('start-bossrush-best');
     if (brEl) brEl.textContent = `🔥 魔王連戰最佳：${saveSys.data.bossRushBest} 連勝`;
+    const resumeBtn = document.getElementById('btn-resume-session');
+    if (resumeBtn) resumeBtn.classList.toggle('hidden', !this.engine.hasSessionSnapshot());
     this.syncBountyBadge();
 
     const rankColors: Record<StageRank, string> = {
@@ -638,9 +861,12 @@ export class UIManager {
   }
 
   showStartScreen(): void {
-    audioSys.stopBgm();
+    audioSys.startLobbyBgm();
     this.renderShipSelectUI();
     this.renderStartStageButtons();
+    document.getElementById('hud-controls')?.classList.add('hidden');
+    document.getElementById('screen-pause')?.classList.add('hidden');
+    document.getElementById('screen-coop')?.classList.add('hidden');
     document.getElementById('screen-end')?.classList.add('hidden');
     document.getElementById('screen-chip-select')?.classList.add('hidden');
     document.getElementById('screen-bounties')?.classList.add('hidden');

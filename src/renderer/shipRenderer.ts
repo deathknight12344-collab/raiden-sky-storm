@@ -706,14 +706,19 @@ export function drawPlayerShip(
               : '#34d399';
     c.save();
     c.globalCompositeOperation = 'lighter';
-    drawGlowSprite(c, coreColor, 0, 0, 14 + Math.sin(time * 22) * 2, 0.88);
+    drawGlowSprite(c, coreColor, 0, 0, 13 + Math.sin(time * 22) * 1.5, 0.78);
     c.restore();
+    // High-contrast dark rim -> neon ring -> crisp white pinpoint core
+    c.fillStyle = '#020617';
+    c.beginPath();
+    c.arc(0, 0, 6.0, 0, Math.PI * 2);
+    c.fill();
     c.fillStyle = '#ffffff';
     c.beginPath();
-    c.arc(0, 0, 4.1, 0, Math.PI * 2);
+    c.arc(0, 0, 3.8, 0, Math.PI * 2);
     c.fill();
     c.strokeStyle = coreColor;
-    c.lineWidth = 2;
+    c.lineWidth = 2.2;
     c.stroke();
   }
   c.restore();

@@ -37,16 +37,63 @@ export function getSpriteDimensions(sprite: DrawableSprite): { w: number; h: num
  * 3. Remote #04 sci-fi mechs pack (pack_scifi_mechs.json)
  * 4. Procedural high-precision vector/mecha fallback (returns null)
  */
+const SHIP_TINT_COLORS: Record<ShipId, string> = {
+  valkyrie: '#38bdf8',
+  crimson: '#ef4444',
+  emerald: '#22c55e',
+  violet: '#a855f7',
+  seraph: '#facc15',
+};
+
 export class SpriteLoader {
   private readonly cache = new Map<string, SpriteEntry>();
+  private readonly tintedShipCache = new Map<ShipId, HTMLCanvasElement>();
   private readonly shipLoadListeners: Array<() => void> = [];
 
   constructor() {
     packLoader.onPackLoaded((key) => {
+      if (key === 'jets49') {
+        this.tintedShipCache.clear();
+      }
       if (key === 'mechs04' || key === 'jets49') {
         for (const fn of this.shipLoadListeners) fn();
       }
     });
+  }
+
+  private getTintedHeroFighter(shipId: ShipId): HTMLCanvasElement | null {
+    const cached = this.tintedShipCache.get(shipId);
+    if (cached) return cached;
+
+    const base = packLoader.get('hero_fighter');
+    if (!base || typeof document === 'undefined') return null;
+
+    const dim = getSpriteDimensions(base);
+    const canvas = document.createElement('canvas');
+    canvas.width = dim.w;
+    canvas.height = dim.h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.drawImage(base, 0, 0, dim.w, dim.h);
+    const tint = SHIP_TINT_COLORS[shipId] || '#38bdf8';
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = 0.36;
+    ctx.fillStyle = tint;
+    ctx.fillRect(0, 0, dim.w, dim.h);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = tint;
+    ctx.fillRect(0, 0, dim.w, dim.h);
+    ctx.restore();
+
+    this.tintedShipCache.set(shipId, canvas);
+    return canvas;
   }
 
   onShipSpriteLoaded(listener: () => void): void {
@@ -85,22 +132,21 @@ export class SpriteLoader {
   }
 
   getShipSprite(shipId: ShipId): DrawableSprite | null {
-    // Reserved #49 top-down jet pack slots
-    const jet49 = packLoader.get(`jet_${shipId}`) || packLoader.get(`jet_hero_${shipId}`);
+    // 1. Highest priority: #49 top-down jet pack slots
+    const jet49 = packLoader.getFirst(`jet_${shipId}`, `jet_hero_${shipId}`);
     if (jet49) return jet49;
 
+    // 2. Local transparent PNG assets
     const local = this.load(`ship:${shipId}`, `assets/ships/${shipId}.png`, true);
     if (local) return local;
 
-    // Fallback to #04 sci-fi mechs hero fighter
-    return packLoader.get('hero_fighter');
+    // 3. Cached offscreen-tinted #04 hero_fighter (shared between menu cards & battlefield)
+    return this.getTintedHeroFighter(shipId);
   }
 
   getBossSprite(stageId: number): DrawableSprite | null {
     // Reserved #49 top-down carrier/boss pack slots
-    const jet49 =
-      packLoader.get(`jet_boss_${stageId}`) ||
-      packLoader.get('jet_boss_carrier');
+    const jet49 = packLoader.getFirst(`jet_boss_${stageId}`, 'jet_boss_carrier');
     if (jet49) return jet49;
 
     const local = this.load(`boss:${stageId}`, `assets/bosses/boss_${stageId}.png`, false);
@@ -108,6 +154,10 @@ export class SpriteLoader {
 
     // Fallback to #04 sci-fi mechs boss dreadnought
     return packLoader.get('boss_dreadnought');
+  }
+
+  getBossTurretSprite(): DrawableSprite | null {
+    return packLoader.getFirst('jet_turret', 'enemy_turret');
   }
 
   getEnemySprite(enemyType: string, sizeClass: string): DrawableSprite | null {
@@ -120,7 +170,7 @@ export class SpriteLoader {
 
     // Fallback to #04 sci-fi mechs enemy sprites
     if (enemyType === 'turret' || enemyType === 'sniper' || sizeClass === 'medium') {
-      return packLoader.get('enemy_turret') || packLoader.get('enemy_drone');
+      return packLoader.getFirst('enemy_turret', 'enemy_drone');
     }
     return packLoader.get('enemy_drone');
   }

@@ -946,21 +946,35 @@ function drawBossSubTurret(
   } else {
     const tFlash = turret.hitFlash > 0;
     const recoilNorm = bs.turretCd > 1.7 ? Math.min(1, (bs.turretCd - 1.7) * 1.45) : 0;
-
-    drawHeavyTurret(c, {
-      x: 0,
-      y: 0,
-      angle: Math.PI,
-      scale: 1.04,
-      recoil: recoilNorm,
-      light: '#64748b',
-      mid: '#1e293b',
-      dark: '#090d16',
-      accent: '#e879f9',
-      flash: tFlash,
-      berserk: bs.berserk,
-      time,
-    });
+    const turretSprite = spriteLoader.getBossTurretSprite();
+    if (turretSprite) {
+      const dim = getSpriteDimensions(turretSprite);
+      const scale = Math.min(48 / dim.w, 42 / dim.h);
+      const dw = dim.w * scale;
+      const dh = dim.h * scale;
+      c.drawImage(turretSprite, -dw * 0.5 + recoilNorm * 4, -dh * 0.5, dw, dh);
+      if (tFlash) {
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        drawGlowSprite(c, '#ffffff', 0, 0, 22, 0.6);
+        c.restore();
+      }
+    } else {
+      drawHeavyTurret(c, {
+        x: 0,
+        y: 0,
+        angle: Math.PI,
+        scale: 1.04,
+        recoil: recoilNorm,
+        light: '#cbd5e1',
+        mid: '#475569',
+        dark: '#0f172a',
+        accent,
+        flash: tFlash,
+        berserk: bs.berserk,
+        time,
+      });
+    }
 
     // #23 weakpoint red reticle & accent lock-on ring
     drawBossWeakpointReticle(c, 0, 0, 30, time, 0.78);

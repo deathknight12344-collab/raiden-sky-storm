@@ -704,8 +704,8 @@ export function damagePlayer(
   p.hp--;
   state.stageTookDamage = true;
   p.invuln = 2.0 + defLv * 0.1;
-  state.shake = 16;
-  state.cameraZoomKick = Math.max(state.cameraZoomKick, 0.02);
+  p.hitShakeTimer = 0.3;
+  p.hitFlashTimer = 0.3;
   state.combo = 0;
   state.comboTimer = 0;
   audioSys.explosion(true);
@@ -1091,6 +1091,11 @@ export function updatePlayerBullets(
       if (!(b.pierce && b.hitIds && b.hitIds.has('BOSS'))) {
         const hitH = bs.h * 0.48 + (b.type === 'wave' ? b.r : 0);
         if (Math.abs(b.x - bs.x) < bs.w * 0.48 && Math.abs(b.y - bs.y) < hitH) {
+          if (b.owner === 2) {
+            state.bipolarP2HitAt = state.time;
+          } else {
+            state.bipolarP1HitAt = state.time;
+          }
           const isCloseRange = Math.hypot(bs.x - p.x, bs.y - p.y) < 235;
           const isPointBlank = b.type === 'vulcan' && isCloseRange;
           const baseHitDmg = isPointBlank ? b.dmg * 1.45 : b.dmg;
