@@ -547,7 +547,9 @@ export function drawForegroundAtmosphere(
   c.globalCompositeOperation = 'lighter';
   c.lineCap = 'round';
 
-  for (const fp of bg.fgParticles) {
+  const fgStep = state.lodReduced ? 2 : 1;
+  for (let i = 0; i < bg.fgParticles.length; i += fgStep) {
+    const fp = bg.fgParticles[i];
     const a = fp.alpha * (state.feverTimer > 0 ? 1.25 : 1.0);
     if (theme === 'clouds') {
       // 高速掠過雲霧氣流帶

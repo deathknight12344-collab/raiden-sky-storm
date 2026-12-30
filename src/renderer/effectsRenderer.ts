@@ -1228,4 +1228,62 @@ export function drawHudAndOverlays(ctx: CanvasRenderingContext2D, state: GameSta
 
     drawMiniBossHud(ctx, state);
   }
+
+  // Boss Phase 2 berserk awakening red weakpoint wave (vfx_boss_weakpoint, zero shadowBlur)
+  if (state.bossBerserkWaveTimer > 0) {
+    const progress = 1 - Math.min(1, state.bossBerserkWaveTimer / 1.0);
+    const waveR = 90 + progress * 240;
+    const alpha = Math.max(0, (1 - progress) * 0.72);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const weakImg = packLoader.get('vfx_boss_weakpoint');
+    if (weakImg) {
+      ctx.drawImage(
+        weakImg,
+        state.bossBerserkWaveX - waveR,
+        state.bossBerserkWaveY - waveR,
+        waveR * 2,
+        waveR * 2
+      );
+    } else {
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(state.bossBerserkWaveX, state.bossBerserkWaveY, waveR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // MAX Overdrive golden-red player aura & timer badge
+  if (state.maxOverdriveTimer > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawGlowSprite(ctx, '#fb923c', state.player.x, state.player.y, 44, 0.52);
+    drawAdditiveRing(ctx, state.player.x, state.player.y, 34 + Math.sin(state.time * 18) * 3, '#fde047', 2, 0.7);
+    ctx.restore();
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 11.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`🔥 MAX 超載 ${state.maxOverdriveTimer.toFixed(1)}s`, state.player.x, state.player.y - 36);
+  }
+
+  // Optional top-right mini FPS monitor & dynamic LOD indicator
+  if (saveSys.isFpsEnabled()) {
+    const fpsVal = Math.round(state.fpsCurrent || 60);
+    const fpsColor = fpsVal >= 52 ? '#4ade80' : fpsVal >= 45 ? '#fde047' : '#f87171';
+    const label = state.lodReduced ? `${fpsVal} FPS · LOD` : `${fpsVal} FPS`;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15,23,42,0.72)';
+    ctx.fillRect(CANVAS_W - 102, 40, 92, 18);
+    ctx.strokeStyle = fpsColor;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(CANVAS_W - 102, 40, 92, 18);
+    ctx.fillStyle = fpsColor;
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, CANVAS_W - 14, 49);
+    ctx.restore();
+  }
 }

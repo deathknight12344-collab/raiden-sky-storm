@@ -9,6 +9,7 @@ import {
 import { spriteLoader } from '../renderer/spriteLoader';
 import { audioSys } from '../systems/audioSystem';
 import { addScore, addUltCharge, getAtkMul } from '../systems/grazeFeverSystem';
+import { saveSys } from '../systems/saveSystem';
 import {
   getChipArmorPierce,
   getChipBossDmgMul,
@@ -228,7 +229,8 @@ export function applyDamageToBoss(
   const realDmg = Math.max(0.35, dmg * atkScale * (1 - defRate) * breakMul);
 
   if (bs.shield > 0) {
-    bs.shield = Math.max(0, bs.shield - realDmg * getChipShieldDmgMul(state));
+    const partBreakMul = 1 + saveSys.getUpg('part_break') * 0.15;
+    bs.shield = Math.max(0, bs.shield - realDmg * getChipShieldDmgMul(state) * partBreakMul);
     bs.hitFlash = 0.05;
     audioSys.shieldBlock();
     return;
@@ -297,7 +299,8 @@ export function applyDamageToBossTurret(
   const isBroken = bs.breakTimer > 0;
   const totalPierce = Math.min(0.85, pierceDef + getChipArmorPierce(state));
   const defRate = isBroken ? 0 : Math.max(0, bs.armorDef * 0.5 * (1 - totalPierce));
-  const atkScale = isUlt ? 1.0 : getAtkMul(state) * getChipBossDmgMul(state);
+  const partBreakMul = 1 + saveSys.getUpg('part_break') * 0.15;
+  const atkScale = isUlt ? 1.0 : getAtkMul(state) * getChipBossDmgMul(state) * partBreakMul;
   const realDmg = Math.max(0.4, dmg * atkScale * (1 - defRate) * (isBroken ? 2.0 : 1.0));
 
   turret.hp -= realDmg;
@@ -311,22 +314,24 @@ export function applyDamageToBossTurret(
     turret.hp = 0;
     turret.destroyed = true;
     turret.smokeCd = 0;
+    state.stagePartsDestroyed += 1;
+    state.stagePartBonusMul += 0.15;
 
     const tx = bs.x + turret.ox;
     const ty = bs.y + turret.oy;
-    triggerRadialImpactFlash(state, tx, ty, '#fbbf24', 0.28, 17, 0.06, 0.022);
+    triggerRadialImpactFlash(state, tx, ty, '#fbbf24', 0.28, 17, 0.045, 0.022);
     spawnBigExplosion(pools, tx, ty, '#f97316', 1.05);
     spawnSmokeSpark(pools, tx, ty);
     audioSys.subBassBoom(0.88);
 
-    // 部位破壞額外分數 + 大絕充能 + 噴出大量金幣 + 破防值 +35%
+    // 部位破壞額外分數 + 大絕充能 + 噴出金幣雨 + 結算倍率 +15% + 破防值 +35%
     const bonusPts = 1500 + state.stageIdx * 200;
     addScore(state, bonusPts);
     addUltCharge(state, 18, onUltChanged);
 
-    for (let i = 0; i < 8; i++) {
-      const a = Math.PI * 0.55 + (Math.PI * 0.9 * i) / 7 + (Math.random() - 0.5) * 0.25;
-      const spd = 150 + Math.random() * 140;
+    for (let i = 0; i < 10; i++) {
+      const a = Math.PI * 0.5 + (Math.PI * i) / 9 + (Math.random() - 0.5) * 0.25;
+      const spd = 150 + Math.random() * 145;
       pools.items.spawn((it) => {
         it.x = tx;
         it.y = ty;
@@ -339,8 +344,8 @@ export function applyDamageToBossTurret(
       });
     }
 
-    spawnFloatText(pools, tx, ty - 14, `部位破壞! BREAK +35%`, '#fde047', 1.25);
-    showBanner(state, `💥 部位破壞！${turret.label}副砲摧毀（破防值 +35%・噴出大量金幣！）`);
+    spawnFloatText(pools, tx, ty - 14, `部位破壞! 結算 +15%`, '#fde047', 1.25);
+    showBanner(state, `💥 部位破壞！${turret.label}副砲永久停擺（結算倍率 +15%・金幣雨！）`);
     addBossBreak(state, pools, 35);
     return true;
   }
@@ -1350,14 +1355,16 @@ export function updateBoss(
     if (bs.portals[i].life <= 0) bs.portals.splice(i, 1);
   }
 
-  // 更新副砲受擊閃爍與已破壞副砲持續冒黑煙火星
+  // 更新副砲受擊閃爍；低血量 (<40%) 與已破壞副砲持續冒黑煙火星
   for (const turret of bs.turrets) {
     if (turret.hitFlash > 0) turret.hitFlash -= dt;
-    if (turret.destroyed && !bs.dying) {
+    const isLowHp = !turret.destroyed && turret.hp < turret.maxHp * 0.4;
+    if ((turret.destroyed || isLowHp) && !bs.dying) {
       turret.smokeCd -= dt;
       if (turret.smokeCd <= 0) {
         spawnSmokeSpark(pools, bs.x + turret.ox, bs.y + turret.oy);
-        turret.smokeCd = 0.065 + Math.random() * 0.045;
+        const baseCd = turret.destroyed ? 0.065 : 0.14;
+        turret.smokeCd = (state.lodReduced ? baseCd * 1.9 : baseCd) + Math.random() * 0.045;
       }
     }
   }
@@ -1387,14 +1394,26 @@ export function updateBoss(
       showBanner(state, `⚠ ${bs.name} 外層裝甲擊破！(剩餘 3 條血)`);
     } else if (bs.barsLeft === 2) {
       bs.phase = 2;
-      triggerRadialImpactFlash(state, bs.x, bs.y, '#c084fc', 0.4, 26, 0.095, 0.034);
-      spawnBigExplosion(pools, bs.x, bs.y, '#c084fc', 1.4);
-      audioSys.subBassBoom(1.1);
-      showBanner(state, `⚡ ${bs.name} 核心覺醒，彈幕加速！(剩餘 2 條血)`);
+      state.slowMoTimer = 0.35;
+      state.slowMoScale = 0.35;
+      state.bossBerserkWaveTimer = 0.85;
+      state.bossBerserkWaveX = bs.x;
+      state.bossBerserkWaveY = bs.y;
+      addUltCharge(state, 25);
+      triggerRadialImpactFlash(state, bs.x, bs.y, '#ef4444', 0.42, 28, 0.07, 0.036);
+      spawnBigExplosion(pools, bs.x, bs.y, '#ef4444', 1.45);
+      spawnShockwave(pools, bs.x, bs.y, 320, '#ef4444');
+      audioSys.subBassBoom(1.15);
+      showBanner(state, `🔥 ${bs.name} Phase 2 狂暴覺醒！清彈＋充能 +25%！`);
     } else if (bs.barsLeft === 1) {
       bs.berserk = true;
       bs.phase = 3;
       bs.specialCd = 0.9;
+      state.slowMoTimer = 0.35;
+      state.slowMoScale = 0.35;
+      state.bossBerserkWaveTimer = 1.0;
+      state.bossBerserkWaveX = bs.x;
+      state.bossBerserkWaveY = bs.y;
       triggerRadialImpactFlash(state, bs.x, bs.y, '#ef4444', 0.48, 32, 0.115, 0.045);
       spawnBigExplosion(pools, bs.x, bs.y, '#ef4444', 1.7);
       spawnShockwave(pools, bs.x, bs.y, 380, '#ef4444');

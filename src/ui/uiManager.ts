@@ -1,9 +1,13 @@
 import { BOUNTY_DEFS } from '../config/bounties';
 import { DIFFICULTY } from '../config/constants';
-import { UPGRADE_COSTS, UPGRADE_DEFS } from '../config/hangar';
+import { ACE_CONTRACTS, UPGRADE_COSTS, UPGRADE_DEFS } from '../config/hangar';
 import { SHIPS, SHIP_ORDER } from '../config/ships';
 import { STAGES } from '../config/stages';
-import { TACTICAL_CHIPS, TACTICAL_CHIP_ORDER } from '../config/tacticalChips';
+import {
+  CHIP_ELEMENT_META,
+  TACTICAL_CHIPS,
+  TACTICAL_CHIP_ORDER,
+} from '../config/tacticalChips';
 import {
   PRIMARY_ORDER,
   PRIMARY_WEAPONS,
@@ -14,6 +18,7 @@ import {
 } from '../config/weapons';
 import type { GameEngine, GameOverSummary, StageClearSummary } from '../game/gameEngine';
 import type {
+  AceContractId,
   BountyId,
   DifficultyKey,
   PrimaryWeaponId,
@@ -33,12 +38,18 @@ import { getAtkMul } from '../systems/grazeFeverSystem';
 import { bindInstantButton } from '../systems/inputSystem';
 import { packLoader } from '../systems/packLoader';
 import { saveSys } from '../systems/saveSystem';
-import { getChipStacks, getEquippedChipEntries } from '../systems/tacticalChipSystem';
+import {
+  getChipStacks,
+  getEquippedChipEntries,
+  rollChipChoices,
+  wouldTriggerSynergy,
+} from '../systems/tacticalChipSystem';
 
 export class UIManager {
   private readonly engine: GameEngine;
   private hangarReturnScreen: 'start' | 'end' = 'start';
   private pendingStageSummary: StageClearSummary | null = null;
+  private selectedPreviewChipId: TacticalChipId | null = null;
 
   constructor(engine: GameEngine) {
     this.engine = engine;
@@ -450,6 +461,80 @@ export class UIManager {
       document.getElementById('coop-timeout-hint')?.classList.add('hidden');
       this.syncPauseOverlayUI();
     });
+
+    // v16.2: 3-Tab Lobby Switching
+    document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab as 'hangar' | 'sortie' | 'social' | undefined;
+        if (tab) this.switchLobbyTab(tab);
+      });
+    });
+
+    // v16.2: Endless Abyss sortie button
+    document.getElementById('btn-endless')?.addEventListener('click', () => {
+      this.engine.startEndless(this.engine.state.diffKey);
+    });
+
+    // v16.2: In-game primary weapon form cycle button
+    if (document.getElementById('btn-weapon-cycle')) {
+      bindInstantButton('btn-weapon-cycle', () => {
+        if (this.engine.state.running && !this.engine.state.paused) {
+          this.engine.cyclePrimaryForm();
+        }
+      });
+    }
+
+    // v16.2: Top-right mini FPS toggle button
+    const fpsBtn = document.getElementById('btn-fps-toggle');
+    if (fpsBtn) {
+      const syncFpsBtn = () => {
+        const on = saveSys.isFpsEnabled();
+        fpsBtn.textContent = on ? '📊 FPS:開' : '📊 FPS';
+        fpsBtn.style.borderColor = on ? '#4ade80' : '';
+      };
+      syncFpsBtn();
+      fpsBtn.addEventListener('click', () => {
+        saveSys.toggleFps();
+        syncFpsBtn();
+      });
+    }
+
+    this.renderAceContractButtons();
+  }
+
+  private switchLobbyTab(tab: 'hangar' | 'sortie' | 'social'): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    });
+    const panels: Record<'hangar' | 'sortie' | 'social', string> = {
+      hangar: 'lobby-tab-hangar',
+      sortie: 'lobby-tab-sortie',
+      social: 'lobby-tab-social',
+    };
+    (Object.keys(panels) as Array<'hangar' | 'sortie' | 'social'>).forEach((k) => {
+      document.getElementById(panels[k])?.classList.toggle('hidden', k !== tab);
+    });
+  }
+
+  private renderAceContractButtons(): void {
+    const row = document.getElementById('ace-contract-row');
+    if (!row) return;
+    const active = this.engine.state.activeContracts;
+    row.innerHTML = ACE_CONTRACTS.map((c) => {
+      const isOn = active.includes(c.id);
+      return `<button type="button" class="contract-btn ${isOn ? 'active' : ''}" data-contract="${c.id}">
+        <b>${c.icon} ${c.name}</b><br>
+        <span style="color:#fca5a5;">${c.penalty}</span> → <span style="color:#86efac;">${c.reward}</span>
+      </button>`;
+    }).join('');
+    row.querySelectorAll<HTMLButtonElement>('[data-contract]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.contract as AceContractId | undefined;
+        if (!id) return;
+        this.engine.toggleAceContract(id);
+        this.renderAceContractButtons();
+      });
+    });
   }
 
   private syncStartUltButtons(): void {
@@ -636,6 +721,8 @@ export class UIManager {
     this.syncBountyBadge();
 
     const rankColors: Record<StageRank, string> = {
+      SSS: '#f43f5e',
+      SS: '#c084fc',
       S: '#fbbf24',
       A: '#38bdf8',
       B: '#4ade80',
@@ -864,6 +951,19 @@ export class UIManager {
     audioSys.startLobbyBgm();
     this.renderShipSelectUI();
     this.renderStartStageButtons();
+    this.renderAceContractButtons();
+    const endlessEl = document.getElementById('start-endless-best');
+    if (endlessEl) {
+      endlessEl.textContent = `♾ 深淵最佳：W${saveSys.data.endlessBestWave || 0}`;
+    }
+    const titlesEl = document.getElementById('start-ace-titles');
+    if (titlesEl) {
+      const titles = saveSys.data.aceTitles || [];
+      titlesEl.textContent =
+        titles.length > 0
+          ? `🎖 稱號：${titles.join('・')}`
+          : '🎖 稱號：尚未取得（過關達 SS/SSS 解鎖）';
+    }
     document.getElementById('hud-controls')?.classList.add('hidden');
     document.getElementById('screen-pause')?.classList.add('hidden');
     document.getElementById('screen-coop')?.classList.add('hidden');
@@ -887,10 +987,17 @@ export class UIManager {
   }
 
   private showChipSelectScreen(summary: StageClearSummary): void {
+    this.selectedPreviewChipId = null;
+    const picksLeft = Math.max(1, this.engine.state.chipPicksRemaining || 1);
     const subEl = document.getElementById('chip-select-sub');
     if (subEl) {
-      subEl.textContent = `擊破 Stage ${summary.stageId} 魔王【${summary.bossName}】！請挑選 1 張戰術強化晶片（本局戰役持續疊加）`;
+      subEl.textContent = `擊破【${summary.bossName}】！剩餘可選 ${picksLeft} 張（點選預覽 → 再點「確認裝備」防誤觸）`;
     }
+
+    const previewEl = document.getElementById('chip-preview-text');
+    const confirmBtn = document.getElementById('btn-chip-confirm') as HTMLButtonElement | null;
+    if (previewEl) previewEl.textContent = '請先點選一張戰術晶片以預覽屬性與連鎖共鳴';
+    if (confirmBtn) confirmBtn.disabled = true;
 
     const rarityLabels = {
       rare: 'RARE 精良',
@@ -903,6 +1010,14 @@ export class UIManager {
       gridEl.innerHTML = summary.chipChoices
         .map((chipId) => {
           const def = TACTICAL_CHIPS[chipId];
+          const elemMeta = CHIP_ELEMENT_META[def.element];
+          const synergies = wouldTriggerSynergy(this.engine.state, chipId);
+          const synBadgeHtml =
+            synergies.length > 0
+              ? `<div class="chip-synergy-badge">⚡ 連鎖共鳴：${synergies
+                  .map((s) => `${s.icon}${s.name}`)
+                  .join('・')}</div>`
+              : '';
           const curStacks = getChipStacks(this.engine.state, chipId);
           const stackBadge =
             curStacks > 0
@@ -915,10 +1030,11 @@ export class UIManager {
           const iconHtml = badgeUrl
             ? `<img class="chip-badge-img" src="${badgeUrl}" alt="${def.name}" loading="lazy" />`
             : def.icon;
-          return `<button class="tactical-chip-card rarity-${def.rarity}" data-pick-chip="${chipId}">
+          return `<button type="button" class="tactical-chip-card rarity-${def.rarity}" data-pick-chip="${chipId}">
             <div>
               <div class="chip-card-top">
                 <span class="chip-rarity-tag" style="color:${def.color};">${rarityLabels[def.rarity]}</span>
+                <span class="chip-element-pill" style="background:${elemMeta.color};">${elemMeta.icon}${elemMeta.name}</span>
                 <span class="chip-stack-tag">${stackBadge}</span>
               </div>
               <div class="chip-card-title" style="color:${def.color};">
@@ -927,8 +1043,9 @@ export class UIManager {
               </div>
               <div class="chip-card-desc">${def.summary}</div>
               <div class="chip-card-stack-note">${def.stackNote}</div>
+              ${synBadgeHtml}
             </div>
-            <div class="chip-card-cta">安裝此晶片 ➔</div>
+            <div class="chip-card-cta">點選預覽</div>
           </button>`;
         })
         .join('');
@@ -937,16 +1054,52 @@ export class UIManager {
         btn.addEventListener('click', () => {
           const chipId = btn.dataset.pickChip as TacticalChipId | undefined;
           if (!chipId) return;
-          this.engine.selectTacticalChip(chipId);
-          document.getElementById('screen-chip-select')?.classList.add('hidden');
-          const pending = this.pendingStageSummary;
-          this.pendingStageSummary = null;
-          if (pending) {
-            pending.playerHp = this.engine.state.player.hp;
-            pending.playerMaxHp = this.engine.state.player.maxHp;
-            this.renderStageClearSummary(pending, chipId);
+          this.selectedPreviewChipId = chipId;
+          gridEl.querySelectorAll<HTMLButtonElement>('[data-pick-chip]').forEach((el) => {
+            const isSel = el.dataset.pickChip === chipId;
+            el.classList.toggle('selected', isSel);
+            const cta = el.querySelector('.chip-card-cta');
+            if (cta) cta.textContent = isSel ? '✅ 已選取（請點下方確認）' : '點選預覽';
+          });
+          const def = TACTICAL_CHIPS[chipId];
+          const elemMeta = CHIP_ELEMENT_META[def.element];
+          const syns = wouldTriggerSynergy(this.engine.state, chipId);
+          if (previewEl) {
+            previewEl.innerHTML =
+              syns.length > 0
+                ? `<b style="color:${def.color};">${def.icon} ${def.name}</b> [${elemMeta.name}] — ⚡ 啟動連鎖共鳴：<b style="color:#fb923c;">${syns.map((s) => `${s.icon}${s.name}（${s.desc}）`).join(' / ')}</b>`
+                : `<b style="color:${def.color};">${def.icon} ${def.name}</b> [${elemMeta.name}] — ${def.summary}`;
           }
+          if (confirmBtn) confirmBtn.disabled = false;
         });
+      });
+    }
+
+    if (confirmBtn) {
+      const cloned = confirmBtn.cloneNode(true) as HTMLButtonElement;
+      confirmBtn.parentNode?.replaceChild(cloned, confirmBtn);
+      cloned.disabled = true;
+      cloned.addEventListener('click', () => {
+        const chipId = this.selectedPreviewChipId;
+        if (!chipId) return;
+        this.engine.selectTacticalChip(chipId);
+        this.engine.state.chipPicksRemaining = Math.max(
+          0,
+          (this.engine.state.chipPicksRemaining || 1) - 1
+        );
+        const pending = this.pendingStageSummary;
+        if (this.engine.state.chipPicksRemaining > 0 && pending) {
+          pending.chipChoices = rollChipChoices(this.engine.state, 3);
+          this.showChipSelectScreen(pending);
+          return;
+        }
+        document.getElementById('screen-chip-select')?.classList.add('hidden');
+        this.pendingStageSummary = null;
+        if (pending) {
+          pending.playerHp = this.engine.state.player.hp;
+          pending.playerMaxHp = this.engine.state.player.maxHp;
+          this.renderStageClearSummary(pending, chipId);
+        }
       });
     }
 
@@ -954,14 +1107,15 @@ export class UIManager {
     if (ownedEl) {
       const owned = getEquippedChipEntries(this.engine.state);
       if (owned.length === 0) {
-        ownedEl.innerHTML = `<span style="color:#94a3b8;">本局已裝備戰術晶片：尚無（挑選第一張開啟 Roguelike 流派構築！）</span>`;
+        ownedEl.innerHTML = `<span style="color:#94a3b8;">本局已裝備戰術晶片：尚無（挑選第一張開啟元素共鳴構築！）</span>`;
       } else {
         ownedEl.innerHTML =
           `<span style="color:#7dd3fc;font-weight:bold;">本局已裝備晶片：</span>` +
           owned
             .map((entry) => {
               const def = TACTICAL_CHIPS[entry.id];
-              return `<span class="chip-owned-pill" style="border-color:${def.color};">${def.icon} ${def.name} ×${entry.stacks}</span>`;
+              const em = CHIP_ELEMENT_META[def.element];
+              return `<span class="chip-owned-pill" style="border-color:${def.color};">${em.icon}${def.icon} ${def.name} ×${entry.stacks}</span>`;
             })
             .join('');
       }
@@ -975,12 +1129,15 @@ export class UIManager {
     pickedChipId: TacticalChipId | null
   ): void {
     const isBossRush = summary.mode === 'boss_rush';
+    const isEndless = summary.mode === 'endless';
     const titleEl = document.getElementById('end-title');
     if (titleEl) {
       if (isBossRush) {
         titleEl.textContent = summary.isFinal
           ? '🏆 BOSS RUSH 20 連勝制霸！🏆'
           : `🔥 BOSS RUSH ${summary.bossRushStreak}/20 擊破！`;
+      } else if (isEndless) {
+        titleEl.textContent = `♾ 無盡深淵 W${summary.endlessWave - 3} 突破！`;
       } else {
         titleEl.textContent = summary.isFinal
           ? '🏆 ALL 20 STAGES CLEAR! 🏆'
@@ -994,15 +1151,29 @@ export class UIManager {
     const unlockMsg = summary.unlockedShipName
       ? `<br><span style="color:#fde047;font-weight:bold;">🎉 隱藏戰機【${summary.unlockedShipName}】已解鎖！可至主選單選用！</span>`
       : '';
+    const titleAwardHtml = summary.awardedTitle
+      ? `<br><span style="color:#fde047;font-weight:bold;">🎖 獲得王牌稱號【${summary.awardedTitle}】！額外獎勵 +${summary.bonusCoins} 🪙</span>`
+      : '';
     const pickedChip = pickedChipId ? TACTICAL_CHIPS[pickedChipId] : null;
     const pickedChipMsg = pickedChip
       ? `<br><span style="color:${pickedChip.color};font-weight:bold;">🧩 已裝備戰術晶片：${pickedChip.icon}【${pickedChip.name}】Lv.${getChipStacks(this.engine.state, pickedChip.id)}</span>`
       : '';
 
+    const aceReportHtml =
+      `<div class="ace-report-grid">` +
+      `<div class="ace-report-cell">無傷：<b>${summary.noDamage ? '✅ 達成' : '❌'}</b></div>` +
+      `<div class="ace-report-cell">擦彈：<b>${summary.grazeCount} 次</b></div>` +
+      `<div class="ace-report-cell">部位破壞：<b>${summary.partsDestroyed} 座 (×${summary.partBonusMul.toFixed(2)})</b></div>` +
+      `<div class="ace-report-cell">最大連擊：<b>${summary.maxCombo}</b></div>` +
+      (summary.coopMvp
+        ? `<div class="ace-report-cell">雙打 MVP：<b>${summary.coopMvp}</b></div>`
+        : '') +
+      `</div>`;
+
     const ownedChips = getEquippedChipEntries(this.engine.state);
     const buildSummaryHtml =
       ownedChips.length > 0
-        ? `<br><span style="font-size:12.5px;color:#cbd5e1;">本局晶片流派：${ownedChips
+        ? `<br><span style="font-size:12px;color:#cbd5e1;">本局晶片流派：${ownedChips
             .map((c) => `${TACTICAL_CHIPS[c.id].icon}${TACTICAL_CHIPS[c.id].name}×${c.stacks}`)
             .join(' ｜ ')}</span>`
         : '';
@@ -1014,24 +1185,32 @@ export class UIManager {
           ? ' <b style="color:#fde047;">🆕 新紀錄！</b>'
           : '';
         statsEl.innerHTML =
-          `擊破魔王：<b>S${summary.stageId} ${summary.bossName}</b><br>` +
-          `當前連勝：<b style="color:#fb7185;">${summary.bossRushStreak} / 20</b> ｜ 最佳連勝：<b style="color:#fbbf24;">${summary.bossRushBest}</b>${newBestTag}<br>` +
-          `護盾回復：<b style="color:#38bdf8;">+${summary.healedShield} 格 (${summary.playerHp}/${summary.playerMaxHp})</b> ｜ 高額金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>)` +
+          `擊破魔王：<b>S${summary.stageId} ${summary.bossName}</b> ｜ 評價：<b style="color:#fbbf24;font-size:20px;">${summary.rank}</b><br>` +
+          `連勝：<b style="color:#fb7185;">${summary.bossRushStreak}/20</b> ｜ 最佳：<b style="color:#fbbf24;">${summary.bossRushBest}</b>${newBestTag} ｜ 金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr}` +
+          aceReportHtml +
+          titleAwardHtml +
           pickedChipMsg +
-          buildSummaryHtml +
-          (summary.isFinal
-            ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜單挑連續擊破全 20 隻魔王！稱霸蒼穹！</span>'
-            : '<br><span style="color:#7dd3fc;">主武火力 +1・大絕 +1，準備迎戰下一隻魔王！</span>');
+          buildSummaryHtml;
+      } else if (isEndless) {
+        statsEl.innerHTML =
+          `擊破強化魔王：<b>${summary.bossName}</b> ｜ 評價：<b style="color:#fbbf24;font-size:20px;">${summary.rank}</b><br>` +
+          `下一波次：<b style="color:#38bdf8;">W${summary.endlessWave}</b> ｜ 深淵最佳：<b>W${summary.endlessBestWave}</b> ｜ 金幣：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr}` +
+          aceReportHtml +
+          titleAwardHtml +
+          pickedChipMsg +
+          buildSummaryHtml;
       } else {
         statsEl.innerHTML =
-          `擊破魔王：<b>${summary.bossName}</b><br>` +
-          `總分：<b>${summary.score.toLocaleString()}</b> ｜ 本關獲得：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>) ｜ 評價：<b style="color:#fbbf24;font-size:22px;">${summary.rank}</b>` +
+          `擊破魔王：<b>${summary.bossName}</b> ｜ 評價：<b style="color:#fbbf24;font-size:22px;">${summary.rank}</b><br>` +
+          `總分：<b>${summary.score.toLocaleString()}</b> ｜ 獲得：<b style="color:#fde047;">+${summary.earnedCoins} 🪙</b>${bonusStr} (持有 <b id="end-coins-val">${summary.totalCoins.toLocaleString()}</b>)` +
+          aceReportHtml +
+          titleAwardHtml +
           pickedChipMsg +
           buildSummaryHtml +
           (summary.isFinal
             ? '<br><span style="color:#4ade80;font-weight:bold;">恭喜全破《雷電：蒼穹風暴》全部 20 大關卡！</span>' +
               unlockMsg
-            : '<br><span style="color:#7dd3fc;">可先進入「機庫改裝」強化戰機，再挑戰下一關！</span>');
+            : '');
       }
     }
 
@@ -1055,6 +1234,15 @@ export class UIManager {
           `<button class="btn btn-normal" id="end-btn-menu">返回選單</button>`;
         document.getElementById('end-btn-next')?.addEventListener('click', () => {
           this.engine.loadStage(this.engine.state.stageIdx + 1, true, true);
+        });
+      } else if (isEndless) {
+        actionsEl.innerHTML =
+          `<button class="btn" id="end-btn-hangar" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 機庫改裝</button>` +
+          `<button class="btn btn-endless" id="end-btn-next">♾ 深入 W${summary.endlessWave} ➔</button>` +
+          `<button class="btn btn-normal" id="end-btn-menu">返回選單</button>`;
+        document.getElementById('end-btn-next')?.addEventListener('click', () => {
+          const nextIdx = (this.engine.state.stageIdx + 1) % STAGES.length;
+          this.engine.loadStage(nextIdx, true, false);
         });
       } else {
         actionsEl.innerHTML =

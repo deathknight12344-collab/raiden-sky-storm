@@ -2,6 +2,7 @@ import { CANVAS_H, CANVAS_W, DIFFICULTY } from '../config/constants';
 import { STAGES } from '../config/stages';
 import type { LightningArc } from '../entities/pools';
 import type {
+  AceContractId,
   BossStyle,
   DifficultyConfig,
   DifficultyKey,
@@ -337,6 +338,27 @@ export interface GameState {
   bipolarP1HitAt: number;
   bipolarP2HitAt: number;
   bipolarBurstTimer: number;
+  activeContracts: AceContractId[];
+  endlessWave: number;
+  endlessKillsInWave: number;
+  stageMaxCombo: number;
+  stagePartsDestroyed: number;
+  stagePartBonusMul: number;
+  p1StageDamage: number;
+  p2StageDamage: number;
+  slowMoTimer: number;
+  slowMoScale: number;
+  anomaly35Done: boolean;
+  anomaly65Done: boolean;
+  maxOverdriveTimer: number;
+  chipPicksRemaining: number;
+  fpsCurrent: number;
+  lowFpsDuration: number;
+  highFpsDuration: number;
+  lodReduced: boolean;
+  bossBerserkWaveTimer: number;
+  bossBerserkWaveX: number;
+  bossBerserkWaveY: number;
   player: PlayerState;
   player2: Player2State;
 }
@@ -478,6 +500,27 @@ export function createInitialGameState(): GameState {
     bipolarP1HitAt: -10,
     bipolarP2HitAt: -10,
     bipolarBurstTimer: 0,
+    activeContracts: [],
+    endlessWave: 1,
+    endlessKillsInWave: 0,
+    stageMaxCombo: 0,
+    stagePartsDestroyed: 0,
+    stagePartBonusMul: 1.0,
+    p1StageDamage: 0,
+    p2StageDamage: 0,
+    slowMoTimer: 0,
+    slowMoScale: 1.0,
+    anomaly35Done: false,
+    anomaly65Done: false,
+    maxOverdriveTimer: 0,
+    chipPicksRemaining: 1,
+    fpsCurrent: 60,
+    lowFpsDuration: 0,
+    highFpsDuration: 0,
+    lodReduced: false,
+    bossBerserkWaveTimer: 0,
+    bossBerserkWaveX: CANVAS_W * 0.72,
+    bossBerserkWaveY: CANVAS_H * 0.5,
     player: {
       x: 140,
       y: CANVAS_H / 2,

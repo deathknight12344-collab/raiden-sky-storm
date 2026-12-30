@@ -4,8 +4,18 @@ export type PrimaryWeaponId = 'vulcan' | 'laser' | 'lightning' | 'wave' | 'magma
 export type SecondaryWeaponId = 'homing' | 'nuke_missile' | 'orbit' | 'diagonal' | 'rear';
 export type UltId = 'nuke' | 'beam' | 'emp';
 export type ShipId = 'valkyrie' | 'crimson' | 'emerald' | 'violet' | 'seraph';
-export type UpgradeId = 'hp' | 'def' | 'atk' | 'spd' | 'ult';
-export type StageRank = 'S' | 'A' | 'B' | 'C';
+export type UpgradeId =
+  | 'hp'
+  | 'def'
+  | 'atk'
+  | 'spd'
+  | 'ult'
+  | 'phase_cd'
+  | 'graze_area'
+  | 'start_lv'
+  | 'part_break'
+  | 'coin_magnet';
+export type StageRank = 'SSS' | 'SS' | 'S' | 'A' | 'B' | 'C';
 
 export type StageTheme =
   | 'clouds'
@@ -155,7 +165,28 @@ export interface UpgradeDef {
   desc: (lv: number) => string;
 }
 
-export type GameMode = 'campaign' | 'boss_rush';
+export type GameMode = 'campaign' | 'boss_rush' | 'endless';
+
+export type AceContractId = 'fast_bullets' | 'no_shield' | 'double_elite';
+
+export interface AceContractDef {
+  id: AceContractId;
+  name: string;
+  icon: string;
+  penalty: string;
+  reward: string;
+}
+
+export type ChipElement = 'electro' | 'flame' | 'rail' | 'shield';
+
+export interface ChipSynergyDef {
+  id: string;
+  name: string;
+  icon: string;
+  elements: [ChipElement, ChipElement];
+  color: string;
+  desc: string;
+}
 
 export type TacticalChipId =
   | 'crit_core'
@@ -178,6 +209,7 @@ export interface TacticalChipDef {
   name: string;
   icon: string;
   rarity: ChipRarity;
+  element: ChipElement;
   color: string;
   maxStacks: number;
   summary: string;
@@ -238,5 +270,8 @@ export interface SaveData {
   bounties: BountySaveData;
   touchOffsetPx?: number;
   showHitboxCore?: number;
+  endlessBestWave?: number;
+  aceTitles?: string[];
+  showFps?: number;
 }
 

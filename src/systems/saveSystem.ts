@@ -13,7 +13,22 @@ import type {
 
 export const SAVE_STORAGE_KEY = 'raiden_sky_storm_save_v2';
 
-const RANK_ORDER: Record<StageRank, number> = { S: 4, A: 3, B: 2, C: 1 };
+const RANK_ORDER: Record<StageRank, number> = { SSS: 6, SS: 5, S: 4, A: 3, B: 2, C: 1 };
+
+function createDefaultUpgrades(): Record<UpgradeId, number> {
+  return {
+    hp: 0,
+    def: 0,
+    atk: 0,
+    spd: 0,
+    ult: 0,
+    phase_cd: 0,
+    graze_area: 0,
+    start_lv: 0,
+    part_break: 0,
+    coin_magnet: 0,
+  };
+}
 
 function createDefaultBountyFlags(): Record<BountyId, boolean> {
   return {
@@ -57,10 +72,13 @@ export class SaveSystem {
     stageRanks: {},
     clearedDiffs: { easy: false, normal: false, hell: false },
     lockResetV14: true,
-    upgrades: { hp: 0, def: 0, atk: 0, spd: 0, ult: 0 },
+    upgrades: createDefaultUpgrades(),
     bounties: createDefaultBounties(),
     touchOffsetPx: 48,
     showHitboxCore: 1,
+    endlessBestWave: 0,
+    aceTitles: [],
+    showFps: 0,
   };
 
   constructor() {
@@ -80,6 +98,17 @@ export class SaveSystem {
           this.data.bossRushBest = Number.isFinite(Number(parsed.bossRushBest))
             ? Number(parsed.bossRushBest)
             : 0;
+          this.data.endlessBestWave = Number.isFinite(Number(parsed.endlessBestWave))
+            ? Math.max(0, Math.floor(Number(parsed.endlessBestWave)))
+            : 0;
+          this.data.aceTitles = Array.isArray(parsed.aceTitles)
+            ? parsed.aceTitles.filter((t): t is string => typeof t === 'string')
+            : [];
+          this.data.showFps = Number.isFinite(Number(parsed.showFps))
+            ? Number(parsed.showFps) > 0
+              ? 1
+              : 0
+            : 0;
           this.data.touchOffsetPx = Number.isFinite(parsed.touchOffsetPx)
             ? Math.max(0, Math.min(96, Number(parsed.touchOffsetPx)))
             : 48;
@@ -89,10 +118,7 @@ export class SaveSystem {
               : 0
             : 1;
           this.data.stageRanks = parsed.stageRanks || {};
-          this.data.upgrades = Object.assign(
-            { hp: 0, def: 0, atk: 0, spd: 0, ult: 0 },
-            parsed.upgrades || {}
-          );
+          this.data.upgrades = Object.assign(createDefaultUpgrades(), parsed.upgrades || {});
           if (!parsed.lockResetV14) {
             this.data.clearedDiffs = { easy: false, normal: false, hell: false };
             this.data.lockResetV14 = true;
@@ -271,6 +297,36 @@ export class SaveSystem {
     this.data.showHitboxCore = this.isHitboxCoreEnabled() ? 0 : 1;
     this.save();
     return this.isHitboxCoreEnabled();
+  }
+
+  recordEndlessBestWave(wave: number): boolean {
+    const cur = this.data.endlessBestWave || 0;
+    if (wave > cur) {
+      this.data.endlessBestWave = Math.floor(wave);
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
+  grantAceTitle(title: string): boolean {
+    if (!this.data.aceTitles) this.data.aceTitles = [];
+    if (!this.data.aceTitles.includes(title)) {
+      this.data.aceTitles.push(title);
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
+  isFpsEnabled(): boolean {
+    return (Number.isFinite(this.data.showFps) ? Number(this.data.showFps) : 0) > 0;
+  }
+
+  toggleFps(): boolean {
+    this.data.showFps = this.isFpsEnabled() ? 0 : 1;
+    this.save();
+    return this.isFpsEnabled();
   }
 }
 

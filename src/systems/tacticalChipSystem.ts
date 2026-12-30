@@ -1,5 +1,9 @@
 import { CANVAS_W } from '../config/constants';
-import { TACTICAL_CHIPS, TACTICAL_CHIP_ORDER } from '../config/tacticalChips';
+import {
+  CHIP_SYNERGY_DEFS,
+  TACTICAL_CHIPS,
+  TACTICAL_CHIP_ORDER,
+} from '../config/tacticalChips';
 import {
   spawnArmorHitFX,
   spawnExplosion,
@@ -9,7 +13,7 @@ import {
   type GamePools,
 } from '../entities/pools';
 import { showBanner, type GameState } from '../game/gameState';
-import type { TacticalChipId } from '../game/types';
+import type { ChipElement, ChipSynergyDef, TacticalChipId } from '../game/types';
 import { audioSys } from './audioSystem';
 import { trackBountyChipCount } from './bountySystem';
 
@@ -21,6 +25,44 @@ export interface DronePosition {
 
 export function getChipStacks(state: GameState, id: TacticalChipId): number {
   return state.tacticalChips[id] || 0;
+}
+
+export function getActiveElements(state: GameState): Set<ChipElement> {
+  const elems = new Set<ChipElement>();
+  for (const id of TACTICAL_CHIP_ORDER) {
+    if ((state.tacticalChips[id] || 0) > 0) {
+      elems.add(TACTICAL_CHIPS[id].element);
+    }
+  }
+  return elems;
+}
+
+export function getActiveSynergies(state: GameState): ChipSynergyDef[] {
+  const elems = getActiveElements(state);
+  return CHIP_SYNERGY_DEFS.filter(
+    (syn) => elems.has(syn.elements[0]) && elems.has(syn.elements[1])
+  );
+}
+
+export function hasChipSynergy(state: GameState, synergyId: string): boolean {
+  return getActiveSynergies(state).some((s) => s.id === synergyId);
+}
+
+export function wouldTriggerSynergy(
+  state: GameState,
+  candidateId: TacticalChipId
+): ChipSynergyDef[] {
+  const curElems = getActiveElements(state);
+  const candElem = TACTICAL_CHIPS[candidateId].element;
+  if (curElems.has(candElem)) return [];
+  const nextElems = new Set(curElems);
+  nextElems.add(candElem);
+  return CHIP_SYNERGY_DEFS.filter(
+    (syn) =>
+      nextElems.has(syn.elements[0]) &&
+      nextElems.has(syn.elements[1]) &&
+      !(curElems.has(syn.elements[0]) && curElems.has(syn.elements[1]))
+  );
 }
 
 export function getTotalChipCount(state: GameState): number {
@@ -57,7 +99,8 @@ export function rollChipChoices(state: GameState, count = 3): TacticalChipId[] {
 
 /** 1. 【暴擊核心】全武器暴擊率 +15% per stack (max 75%) */
 export function getChipCritChance(state: GameState): number {
-  return Math.min(0.75, getChipStacks(state, 'crit_core') * 0.15);
+  const synBonus = hasChipSynergy(state, 'bastion_salvo') ? 0.08 : 0;
+  return Math.min(0.83, getChipStacks(state, 'crit_core') * 0.15 + synBonus);
 }
 
 export function rollChipCrit(
@@ -167,7 +210,8 @@ export function getChipCoinMul(state: GameState): number {
 }
 
 export function getChipBossDmgMul(state: GameState): number {
-  return 1 + getChipStacks(state, 'bounty_hunter') * 0.15;
+  const synBonus = hasChipSynergy(state, 'thermal_pierce') ? 0.12 : 0;
+  return 1 + getChipStacks(state, 'bounty_hunter') * 0.15 + synBonus;
 }
 
 /** Apply selected tactical chip to current campaign/boss-rush run */
@@ -307,6 +351,24 @@ export function handleChipOnEnemyKill(
         spawnFloatText(pools, p.x, p.y - 24, '💚 護盾滿載', '#4ade80');
       }
     }
+  }
+
+  // Elemental Synergy: plasma_splash (electro + flame)
+  if (allowNova && hasChipSynergy(state, 'plasma_splash')) {
+    const splashR = 74;
+    const splashDmg = 3.2;
+    spawnShockwave(pools, enemyX, enemyY, splashR, '#fb923c');
+    spawnExplosion(pools, enemyX, enemyY, 5, '#c084fc', 135);
+    pools.eBullets.forEachActive((eb) => {
+      if (eb.r <= 6.8 && Math.hypot(eb.x - enemyX, eb.y - enemyY) < splashR) {
+        eb.active = false;
+      }
+    });
+    pools.enemies.forEachActive((other) => {
+      if (Math.hypot(other.x - enemyX, other.y - enemyY) < splashR) {
+        damageNearbyEnemy(other, splashDmg);
+      }
+    });
   }
 
   // Berserk Nova plasma blast on kill

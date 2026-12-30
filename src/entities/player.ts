@@ -622,11 +622,46 @@ export function triggerPhaseReflect(
 
   const startX = p.x;
   const startY = p.y;
-  p.reflectCd = p.reflectMaxCd;
+  const cdMul = Math.max(0.5, 1 - saveSys.getUpg('phase_cd') * 0.1);
+  const fullCd = p.reflectMaxCd * cdMul;
+  p.reflectCd = fullCd;
   p.reflectTimer = p.reflectMaxTimer;
   p.invuln = Math.max(p.invuln, p.reflectMaxTimer);
   p.reflectFlash = 0.24;
   p.reflectUltGranted = false;
+
+  // Precision Phase Reflect (bullet imminent within 34px)
+  let imminentBullet = false;
+  pools.eBullets.forEachActive((eb) => {
+    if (!imminentBullet && Math.hypot(eb.x - p.x, eb.y - p.y) <= 34 + eb.r) {
+      imminentBullet = true;
+    }
+  });
+  if (imminentBullet) {
+    state.slowMoTimer = 0.35;
+    state.slowMoScale = 0.45;
+    p.reflectCd = Math.max(0, p.reflectCd - fullCd * 0.2);
+    for (let k = -1; k <= 1; k++) {
+      const ang = k * 0.22;
+      pools.pBullets.spawn((pb) => {
+        pb.x = p.x + 14;
+        pb.y = p.y;
+        pb.vx = Math.cos(ang) * 760;
+        pb.vy = Math.sin(ang) * 760;
+        pb.dmg = 5.5 + p.weaponLv * 1.1;
+        pb.type = 'drone_bolt';
+        pb.r = 6;
+        pb.life = 1.6;
+        pb.pierce = true;
+        pb.hitIds = new Set();
+        pb.aoe = 0;
+        pb.burn = 0;
+        pb.pierceDef = 0.5;
+        pb.color = '#38bdf8';
+      });
+    }
+    spawnFloatText(pools, p.x, p.y - 26, '⚡ JUST REFLECT! CD-20%', '#38bdf8', 1.25);
+  }
 
   // Tactical phase blink along held direction (or phase-echo burst when stationary)
   const dirMag = Math.hypot(moveDirX, moveDirY);
@@ -1279,6 +1314,32 @@ export function updateEnemyBullets(
         onPlayerDamage();
       } else if (!b.grazed && dist < getGrazeRadius(b.r, state)) {
         triggerBulletGraze(state, pools, b, onUltChanged);
+        const justThreshold = 12 + saveSys.getUpg('graze_area') * 2 + b.r + coreHitR;
+        if (dist <= justThreshold && state.slowMoTimer <= 0) {
+          state.slowMoTimer = 0.35;
+          state.slowMoScale = 0.45;
+          p.reflectCd = Math.max(0, p.reflectCd - p.reflectMaxCd * 0.2);
+          for (let k = -1; k <= 1; k++) {
+            const ang = k * 0.24;
+            pools.pBullets.spawn((pb) => {
+              pb.x = p.x + 12;
+              pb.y = p.y;
+              pb.vx = Math.cos(ang) * 740;
+              pb.vy = Math.sin(ang) * 740;
+              pb.dmg = 4.2 + p.weaponLv * 0.9;
+              pb.type = 'drone_bolt';
+              pb.r = 5.5;
+              pb.life = 1.4;
+              pb.pierce = true;
+              pb.hitIds = new Set();
+              pb.aoe = 0;
+              pb.burn = 0;
+              pb.pierceDef = 0.4;
+              pb.color = '#fde047';
+            });
+          }
+          spawnFloatText(pools, p.x, p.y - 26, '✨ JUST GRAZE!', '#fde047', 1.2);
+        }
       }
     }
   });
@@ -1292,7 +1353,10 @@ export function updateItems(
   onUltChanged: () => void
 ): void {
   const p = state.player;
-  const magnetRange = 105 * getChipItemMagnetMul(state);
+  const magnetUpgMul = 1 + saveSys.getUpg('coin_magnet') * 0.25;
+  const coinUpgMul = 1 + saveSys.getUpg('coin_magnet') * 0.08;
+  const contractCoinMul = state.activeContracts.includes('fast_bullets') ? 1.4 : 1.0;
+  const magnetRange = 105 * getChipItemMagnetMul(state) * magnetUpgMul;
   pools.items.forEachActive((it) => {
     it.t += dt;
     const dist = Math.hypot(p.x - it.x, p.y - it.y);
@@ -1344,7 +1408,7 @@ export function updateItems(
       if (it.type === 'C') {
         addScore(state, 120);
       } else if (it.type === 'G') {
-        const gain = Math.max(1, Math.round(5 * getChipCoinMul(state)));
+        const gain = Math.max(1, Math.round(5 * getChipCoinMul(state) * coinUpgMul * contractCoinMul));
         saveSys.addCoins(gain);
         addScore(state, 180);
         if (state.floatCd <= 0) {
@@ -1362,25 +1426,34 @@ export function updateItems(
           );
           spawnFloatText(pools, p.x, p.y - 24, `WEAPON Lv.${p.weaponLv}!`, '#fde047');
         } else {
-          const overclockCoins = Math.round(40 * getChipCoinMul(state));
+          state.maxOverdriveTimer = 8.0;
+          const overclockCoins = Math.round(40 * getChipCoinMul(state) * coinUpgMul * contractCoinMul);
           saveSys.addCoins(overclockCoins);
           addUltCharge(state, 100, onUltChanged);
+          spawnShockwave(pools, p.x, p.y, 120, '#ef4444');
           showBanner(
             state,
-            `⚡ 滿級超頻轉換！大絕滿能＋額外獲得 ${overclockCoins} 🪙 金幣！`
+            `🔥 MAX 超載啟動 8 秒！射速 +35%＋穿透電弧＋${overclockCoins} 🪙！`
           );
-          spawnFloatText(pools, p.x, p.y - 24, `OVERCLOCK +${overclockCoins}🪙`, '#fde047');
+          spawnFloatText(pools, p.x, p.y - 26, `🔥 MAX OVERDRIVE 8s!`, '#fb923c', 1.35);
         }
         addScore(state, 1000);
         onSyncArmory();
       } else if (it.type === 'W') {
         const wId = PRIMARY_ORDER[it.subIdx];
         if (p.primary === wId) {
-          p.weaponLv = Math.min(5, p.weaponLv + 1);
-          showBanner(
-            state,
-            `${PRIMARY_WEAPONS[wId].name} 強化至 Lv.${p.weaponLv}（火力＋射速 UP！）`
-          );
+          if (p.weaponLv >= 5) {
+            state.maxOverdriveTimer = 8.0;
+            spawnShockwave(pools, p.x, p.y, 105, '#fb923c');
+            showBanner(state, `🔥 MAX 超載啟動 8 秒！射速 +35%＋穿透電弧！`);
+            spawnFloatText(pools, p.x, p.y - 26, `🔥 MAX OVERDRIVE 8s!`, '#fb923c', 1.3);
+          } else {
+            p.weaponLv = Math.min(5, p.weaponLv + 1);
+            showBanner(
+              state,
+              `${PRIMARY_WEAPONS[wId].name} 強化至 Lv.${p.weaponLv}（火力＋射速 UP！）`
+            );
+          }
         } else {
           p.primary = wId;
           showBanner(state, `切換主武：${PRIMARY_WEAPONS[wId].name} (保留 Lv.${p.weaponLv})`);

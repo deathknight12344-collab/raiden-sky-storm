@@ -43,6 +43,7 @@ import {
   type GameState,
 } from './gameState';
 import type {
+  AceContractId,
   DifficultyKey,
   GameMode,
   PrimaryWeaponId,
@@ -74,6 +75,17 @@ export interface StageClearSummary {
   playerHp: number;
   playerMaxHp: number;
   chipChoices: TacticalChipId[];
+  noDamage: boolean;
+  grazeCount: number;
+  partsDestroyed: number;
+  partBonusMul: number;
+  maxCombo: number;
+  coopMvp: 'P1' | 'P2' | null;
+  activeContracts: AceContractId[];
+  bonusCoins: number;
+  awardedTitle: string | null;
+  endlessWave: number;
+  endlessBestWave: number;
 }
 
 export interface GameOverSummary {
@@ -86,6 +98,8 @@ export interface GameOverSummary {
   totalCoins: number;
   bossRushStreak: number;
   bossRushBest: number;
+  endlessWave: number;
+  endlessBestWave: number;
 }
 
 export interface EngineUIHooks {
@@ -170,8 +184,27 @@ export class GameEngine {
       const id = requestAnimationFrame(tick);
       this.rafId = id;
       globalRafId = id;
-      const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+      const rawDt = Math.max(0.001, (now - this.lastTime) / 1000);
+      const dt = Math.min(0.05, rawDt);
       this.lastTime = now;
+      // Smooth FPS monitoring & dynamic LOD safeguard
+      const instFps = Math.min(120, 1 / rawDt);
+      this.state.fpsCurrent = this.state.fpsCurrent * 0.9 + instFps * 0.1;
+      if (this.state.running && !this.state.paused) {
+        if (this.state.fpsCurrent < 48) {
+          this.state.lowFpsDuration += dt;
+          this.state.highFpsDuration = 0;
+          if (this.state.lowFpsDuration >= 2.0 && !this.state.lodReduced) {
+            this.state.lodReduced = true;
+          }
+        } else if (this.state.fpsCurrent >= 55) {
+          this.state.highFpsDuration += dt;
+          this.state.lowFpsDuration = 0;
+          if (this.state.highFpsDuration >= 3.0 && this.state.lodReduced) {
+            this.state.lodReduced = false;
+          }
+        }
+      }
       try {
         const gp = this.input.pollGamepad();
         this.update(dt, gp);
@@ -199,12 +232,38 @@ export class GameEngine {
     this.state.selectedStartStage = stageId;
   }
 
+  toggleAceContract(id: AceContractId): boolean {
+    const idx = this.state.activeContracts.indexOf(id);
+    if (idx >= 0) {
+      this.state.activeContracts.splice(idx, 1);
+      return false;
+    }
+    this.state.activeContracts.push(id);
+    return true;
+  }
+
+  cyclePrimaryForm(): PrimaryWeaponId {
+    const forms: PrimaryWeaponId[] = ['vulcan', 'lightning', 'laser'];
+    const cur = forms.indexOf(this.state.player.primary);
+    const next = forms[(cur + 1) % forms.length];
+    this.state.player.primary = next;
+    showBanner(this.state, `🔄 切換主武型態：${PRIMARY_WEAPONS[next].name}`);
+    audioSys.powerup();
+    this.hooks?.onSyncArmory();
+    return next;
+  }
+
   startGame(diffKey: DifficultyKey): void {
     audioSys.init();
     this.state.mode = 'campaign';
     this.state.bossRushStreak = 0;
     this.state.diffKey = diffKey;
-    this.state.diff = DIFFICULTY[diffKey];
+    const baseDiff = DIFFICULTY[diffKey];
+    const bulletMul = this.state.activeContracts.includes('fast_bullets') ? 1.2 : 1.0;
+    this.state.diff = {
+      ...baseDiff,
+      bulletSpeedMul: baseDiff.bulletSpeedMul * bulletMul,
+    };
     this.loadStage(this.state.selectedStartStage - 1, false);
   }
 
@@ -213,8 +272,30 @@ export class GameEngine {
     this.state.mode = 'boss_rush';
     this.state.bossRushStreak = 0;
     this.state.diffKey = diffKey;
-    this.state.diff = DIFFICULTY[diffKey];
+    const baseDiff = DIFFICULTY[diffKey];
+    const bulletMul = this.state.activeContracts.includes('fast_bullets') ? 1.2 : 1.0;
+    this.state.diff = {
+      ...baseDiff,
+      bulletSpeedMul: baseDiff.bulletSpeedMul * bulletMul,
+    };
     this.loadStage(0, false, true);
+  }
+
+  startEndless(diffKey: DifficultyKey = 'normal'): void {
+    audioSys.init();
+    this.state.mode = 'endless';
+    this.state.endlessWave = 1;
+    this.state.endlessKillsInWave = 0;
+    this.state.bossRushStreak = 0;
+    this.state.diffKey = diffKey;
+    const baseDiff = DIFFICULTY[diffKey];
+    const bulletMul = this.state.activeContracts.includes('fast_bullets') ? 1.2 : 1.0;
+    this.state.diff = {
+      ...baseDiff,
+      bulletSpeedMul: baseDiff.bulletSpeedMul * bulletMul,
+    };
+    const randStage = Math.floor(Math.random() * STAGES.length);
+    this.loadStage(randStage, false, false);
   }
 
   loadStage(idx: number, keepPlayer = false, forceBossRush?: boolean): void {
@@ -278,8 +359,14 @@ export class GameEngine {
     }
 
     const shipBonusHp = s.selectedShip === 'seraph' ? 2 : s.selectedShip === 'crimson' ? 1 : 0;
-    const shipMaxHp =
+    const rawMaxHp =
       s.diff.maxHp + shipBonusHp + Math.floor(saveSys.getUpg('hp') / 2) + getChipMaxHpBonus(s);
+    const shipMaxHp = s.activeContracts.includes('no_shield') ? 1 : rawMaxHp;
+    const startWeaponLv = Math.min(
+      5,
+      (isBossRush ? 2 : 1) + saveSys.getUpg('start_lv')
+    );
+    const reflectCdMul = Math.max(0.5, 1 - saveSys.getUpg('phase_cd') * 0.1);
 
     if (!keepPlayer) {
       s.time = 0;
@@ -288,6 +375,7 @@ export class GameEngine {
       s.comboTimer = 0;
       s.grazeCount = 0;
       s.feverTimer = 0;
+      s.maxOverdriveTimer = 0;
       if (isBossRush) s.bossRushStreak = 0;
       const sCfg = SHIPS[s.selectedShip] || SHIPS.valkyrie;
       s.player = {
@@ -303,7 +391,7 @@ export class GameEngine {
         maxHp: shipMaxHp,
         invuln: 1.2,
         primary: sCfg.primary,
-        weaponLv: isBossRush ? 2 : 1,
+        weaponLv: startWeaponLv,
         secondary: sCfg.secondary,
         ultType: s.selectedStartUlt,
         ultStocks: isBossRush ? 2 : s.selectedShip === 'violet' ? 2 : 1,
@@ -313,7 +401,7 @@ export class GameEngine {
         subCd: 0.3,
         orbitAngle: 0,
         reflectCd: 0,
-        reflectMaxCd: 5.0,
+        reflectMaxCd: 5.0 * reflectCdMul,
         reflectTimer: 0,
         reflectMaxTimer: 0.6,
         reflectRadius: 130,
@@ -634,9 +722,12 @@ export class GameEngine {
     const stagePts = Math.max(0, s.score - s.stageScoreStart);
 
     const bonusTags: string[] = [];
+    const isEndless = s.mode === 'endless';
     let earnedCoins = isBossRush
       ? 60 + st.id * 18
-      : Math.max(10, Math.floor(stagePts / 350));
+      : isEndless
+        ? 50 + s.endlessWave * 16
+        : Math.max(10, Math.floor(stagePts / 350));
 
     if (!s.stageTookDamage) {
       const b = Math.round(earnedCoins * 0.4);
@@ -647,11 +738,23 @@ export class GameEngine {
       earnedCoins += 15;
       bonusTags.push('擦彈達人+15🪙');
     }
+    if (s.stagePartsDestroyed > 0) {
+      earnedCoins = Math.round(earnedCoins * s.stagePartBonusMul);
+      bonusTags.push(`部位破壞+${Math.round((s.stagePartBonusMul - 1) * 100)}%`);
+    }
+    if (s.activeContracts.includes('fast_bullets')) {
+      earnedCoins = Math.round(earnedCoins * 1.4);
+      bonusTags.push('狂風契約+40%🪙');
+    }
+    if (s.activeContracts.includes('no_shield')) {
+      s.score = Math.round(s.score * 1.5);
+      bonusTags.push('禁盾契約積分×1.5');
+    }
 
-    const coinMul = getChipCoinMul(s);
+    const coinMul = getChipCoinMul(s) * (1 + saveSys.getUpg('coin_magnet') * 0.08);
     if (coinMul > 1.001) {
       earnedCoins = Math.round(earnedCoins * coinMul);
-      bonusTags.push(`賞金獵人+${Math.round((coinMul - 1) * 100)}%`);
+      bonusTags.push(`金幣加成+${Math.round((coinMul - 1) * 100)}%`);
     }
 
     let isNewBossRushBest = false;
@@ -667,13 +770,54 @@ export class GameEngine {
         earnedCoins += 500;
         bonusTags.push('全制霸大獎+500🪙');
       }
+    } else if (isEndless) {
+      saveSys.recordEndlessBestWave(s.endlessWave);
+      s.endlessWave += 3;
+      const beforeHp = s.player.hp;
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 1);
+      healedShield = s.player.hp - beforeHp;
     }
+
+    // SS / SSS 評級計算＋額外金幣與稱號
+    const noDamage = !s.stageTookDamage;
+    const rankScore =
+      (noDamage ? 3 : s.player.hp >= s.player.maxHp ? 2 : s.player.hp >= 2 ? 1 : 0) +
+      (s.stageGrazeCount >= 30 ? 1 : 0) +
+      (s.stageMaxCombo >= 40 ? 1 : 0) +
+      (s.stagePartsDestroyed >= 2 ? 1 : 0) +
+      (s.activeContracts.length >= 2 ? 1 : 0);
+
+    const rank: StageRank =
+      noDamage && rankScore >= 6
+        ? 'SSS'
+        : rankScore >= 5
+          ? 'SS'
+          : s.player.hp >= s.player.maxHp
+            ? 'S'
+            : s.player.hp >= 2
+              ? 'A'
+              : 'B';
+
+    let bonusCoins = 0;
+    let awardedTitle: string | null = null;
+    if (rank === 'SSS') {
+      bonusCoins = 800;
+      awardedTitle = '雷電傳奇';
+      saveSys.grantAceTitle(awardedTitle);
+      bonusTags.push('SSS 獎勵+800🪙');
+    } else if (rank === 'SS') {
+      bonusCoins = 300;
+      awardedTitle = '蒼穹王牌';
+      saveSys.grantAceTitle(awardedTitle);
+      bonusTags.push('SS 獎勵+300🪙');
+    }
+    earnedCoins += bonusCoins;
 
     saveSys.addCoins(earnedCoins);
     trackBountyStageClear(s, s.stageTookDamage, isBossRush ? s.bossRushStreak : 0);
 
     let unlockedShipName: string | null = null;
-    if (isFinal && !isBossRush) {
+    if (isFinal && !isBossRush && !isEndless) {
       const newlyUnlocked = saveSys.markDiffCleared(s.diffKey);
       if (newlyUnlocked) {
         unlockedShipName =
@@ -685,24 +829,29 @@ export class GameEngine {
       }
     }
 
-    const rank: StageRank =
-      s.player.hp >= s.player.maxHp ? 'S' : s.player.hp >= 2 ? 'A' : 'B';
     saveSys.recordScore(s.score);
-    if (!isBossRush) {
+    if (!isBossRush && !isEndless) {
       saveSys.recordRank(st.id, rank);
     }
 
-    const chipChoices = isFinal ? [] : rollChipChoices(s, 3);
+    const chipChoices = isFinal && !isEndless ? [] : rollChipChoices(s, 3);
     s.pendingChipChoices = chipChoices;
+    s.chipPicksRemaining = s.activeContracts.includes('double_elite') ? 2 : 1;
+
+    const coopMvp: 'P1' | 'P2' | null = s.coopActive
+      ? s.p2StageDamage > s.p1StageDamage
+        ? 'P2'
+        : 'P1'
+      : null;
 
     this.hooks?.onStageClear({
       mode: s.mode,
       stageId: st.id,
-      stageName: st.name,
-      nextStageName: isFinal ? null : STAGES[s.stageIdx + 1].name,
-      nextBossName: isFinal ? null : STAGES[s.stageIdx + 1].boss.name,
+      stageName: isEndless ? `無盡深淵 W${s.endlessWave - 3}` : st.name,
+      nextStageName: isFinal && !isEndless ? null : STAGES[(s.stageIdx + 1) % STAGES.length].name,
+      nextBossName: isFinal && !isEndless ? null : STAGES[(s.stageIdx + 1) % STAGES.length].boss.name,
       bossName: st.boss.name,
-      isFinal,
+      isFinal: isFinal && !isEndless,
       score: s.score,
       earnedCoins,
       totalCoins: saveSys.data.coins,
@@ -716,6 +865,17 @@ export class GameEngine {
       playerHp: s.player.hp,
       playerMaxHp: s.player.maxHp,
       chipChoices,
+      noDamage,
+      grazeCount: s.stageGrazeCount,
+      partsDestroyed: s.stagePartsDestroyed,
+      partBonusMul: s.stagePartBonusMul,
+      maxCombo: s.stageMaxCombo,
+      coopMvp,
+      activeContracts: [...s.activeContracts],
+      bonusCoins,
+      awardedTitle,
+      endlessWave: s.endlessWave,
+      endlessBestWave: saveSys.data.endlessBestWave || 0,
     });
   }
 
@@ -734,19 +894,23 @@ export class GameEngine {
 
     if (s.mode === 'boss_rush') {
       saveSys.recordBossRushBest(s.bossRushStreak);
+    } else if (s.mode === 'endless') {
+      saveSys.recordEndlessBestWave(s.endlessWave);
     }
     saveSys.save();
 
     this.hooks?.onGameOver({
       mode: s.mode,
       stageId: st.id,
-      stageName: st.name,
+      stageName: s.mode === 'endless' ? `無盡深淵 W${s.endlessWave}` : st.name,
       diffName: s.diff.name,
       score: s.score,
       earnedCoins,
       totalCoins: saveSys.data.coins,
       bossRushStreak: s.bossRushStreak,
       bossRushBest: saveSys.data.bossRushBest,
+      endlessWave: s.endlessWave,
+      endlessBestWave: saveSys.data.endlessBestWave || 0,
     });
   }
 
@@ -772,6 +936,59 @@ export class GameEngine {
     if (s.hitStopTimer > 0) {
       s.hitStopTimer = Math.max(0, s.hitStopTimer - dt);
       simDt = dt * 0.08;
+    } else if (s.slowMoTimer > 0) {
+      s.slowMoTimer = Math.max(0, s.slowMoTimer - dt);
+      simDt = dt * s.slowMoScale;
+    }
+    if (s.bossBerserkWaveTimer > 0) {
+      s.bossBerserkWaveTimer = Math.max(0, s.bossBerserkWaveTimer - dt);
+    }
+    if (s.maxOverdriveTimer > 0) {
+      s.maxOverdriveTimer = Math.max(0, s.maxOverdriveTimer - dt);
+    }
+
+    // 關卡 35% / 65% 異象：雷暴預警（雷柱）或 隕石帶（高速碎片）
+    if (s.mode === 'campaign' && !s.boss) {
+      const st = currentStage(s);
+      const prog = st.duration > 0 ? s.stageElapsed / st.duration : 0;
+      if (!s.anomaly35Done && prog >= 0.35) {
+        s.anomaly35Done = true;
+        s.lightningAlpha = 0.45;
+        showBanner(s, '⚡ 異象警告：高空雷暴區逼近！');
+        for (let i = 0; i < 3; i++) {
+          this.pools.hazards.spawn((h) => {
+            h.type = 'v_pillar';
+            h.x = 240 + i * 210;
+            h.y = CANVAS_H * 0.5;
+            h.vx = 0;
+            h.vy = 0;
+            h.w = 48;
+            h.h = CANVAS_H;
+            h.hp = 999;
+            h.hitFlash = 0;
+            h.phase = 'warn';
+            h.timer = 1.15;
+          });
+        }
+      } else if (!s.anomaly65Done && prog >= 0.65) {
+        s.anomaly65Done = true;
+        showBanner(s, '☄ 異象警告：高速隕石帶穿越！');
+        for (let i = 0; i < 7; i++) {
+          this.pools.hazards.spawn((h) => {
+            h.type = 'debris';
+            h.x = CANVAS_W + 40 + i * 65;
+            h.y = 55 + ((i * 73) % (CANVAS_H - 110));
+            h.vx = -290 - (i % 3) * 55;
+            h.vy = (i % 2 === 0 ? 1 : -1) * 28;
+            h.w = 26;
+            h.h = 26;
+            h.hp = 8;
+            h.hitFlash = 0;
+            h.phase = 'active';
+            h.timer = 5.0;
+          });
+        }
+      }
     }
 
     s.time += simDt;
@@ -870,7 +1087,8 @@ export class GameEngine {
     const chipFireMul = getChipFireRateMul(s);
     const feverMul =
       (s.feverTimer > 0 ? 1.32 : 1.0) * (s.selectedShip === 'emerald' ? 1.18 : 1.0) * chipFireMul;
-    p.shootCd -= simDt * feverMul;
+    const overdriveMul = s.maxOverdriveTimer > 0 ? 1.35 : 1.0;
+    p.shootCd -= simDt * feverMul * overdriveMul;
     if (p.shootCd <= 0) p.shootCd = firePrimaryWeapon(s, this.pools, this.handleUltChanged);
     p.subCd -= simDt * chipFireMul;
     if (p.subCd <= 0) p.subCd = fireSecondaryWeapon(s, this.pools);

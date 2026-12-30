@@ -9,6 +9,7 @@ import {
   getChipGrazeRadiusBonus,
   getChipGrazeRewardMul,
   getChipUltChargeMul,
+  hasChipSynergy,
 } from './tacticalChipSystem';
 
 export function getComboMul(state: GameState): number {
@@ -72,6 +73,9 @@ export function activateFeverOverdrive(
 
 export function registerComboKill(state: GameState): void {
   state.combo++;
+  if (state.combo > state.stageMaxCombo) {
+    state.stageMaxCombo = state.combo;
+  }
   state.comboTimer = state.selectedShip === 'violet' ? 5.0 : 3.2;
   trackBountyCombo(state);
 
@@ -97,6 +101,7 @@ export function getGrazeRadius(bulletRadius: number, state?: GameState): number 
     bulletRadius +
     28 +
     saveSys.getUpg('spd') * 2 +
+    saveSys.getUpg('graze_area') * 8 +
     (state ? getChipGrazeRadiusBonus(state) : 0)
   );
 }
@@ -113,8 +118,13 @@ export function triggerBulletGraze(
   state.stageGrazeCount++;
   state.grazeFlash = 0.16;
   const rewardMul = getChipGrazeRewardMul(state);
+  const empSynergyMul = hasChipSynergy(state, 'aegis_emp') ? 1.25 : 1.0;
   addScore(state, Math.round(50 * rewardMul));
-  addUltCharge(state, (state.selectedShip === 'valkyrie' ? 4.6 : 3.5) * rewardMul, onUltChanged);
+  addUltCharge(
+    state,
+    (state.selectedShip === 'valkyrie' ? 4.6 : 3.5) * rewardMul * empSynergyMul,
+    onUltChanged
+  );
   trackBountyGraze(state);
   spawnExplosion(pools, (p.x + bullet.x) / 2, (p.y + bullet.y) / 2, 3, '#7dd3fc', 120);
   audioSys.graze();

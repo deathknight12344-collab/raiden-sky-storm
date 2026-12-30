@@ -1,4 +1,65 @@
-import type { TacticalChipDef, TacticalChipId } from '../game/types';
+import type { ChipElement, ChipSynergyDef, TacticalChipDef, TacticalChipId } from '../game/types';
+
+export const CHIP_ELEMENT_META: Record<
+  ChipElement,
+  { name: string; icon: string; color: string }
+> = {
+  electro: { name: '電磁', icon: '⚡', color: '#c084fc' },
+  flame: { name: '烈焰', icon: '🔥', color: '#fb923c' },
+  rail: { name: '磁軌', icon: '💠', color: '#38bdf8' },
+  shield: { name: '護盾', icon: '🛡', color: '#4ade80' },
+};
+
+export const CHIP_SYNERGY_DEFS: readonly ChipSynergyDef[] = [
+  {
+    id: 'plasma_splash',
+    name: '電漿濺射爆',
+    icon: '💥',
+    elements: ['electro', 'flame'],
+    color: '#fb923c',
+    desc: '擊墜敵機額外引爆電漿濺射（範圍傷＋震碎小彈）',
+  },
+  {
+    id: 'rail_shock',
+    name: '磁軌連鎖感電',
+    icon: '⚡',
+    elements: ['electro', 'rail'],
+    color: '#38bdf8',
+    desc: '暴擊或連鎖命中時追加高壓感電電弧傷',
+  },
+  {
+    id: 'thermal_pierce',
+    name: '高熱穿甲破',
+    icon: '🔥',
+    elements: ['flame', 'rail'],
+    color: '#f87171',
+    desc: '全武器對頭目與精英傷害 +12%',
+  },
+  {
+    id: 'aegis_emp',
+    name: '雷盾反震',
+    icon: '🛡',
+    elements: ['shield', 'electro'],
+    color: '#2dd4bf',
+    desc: '擦彈回充大絕額外 +25%',
+  },
+  {
+    id: 'flame_regen',
+    name: '烈焰再生',
+    icon: '💚',
+    elements: ['shield', 'flame'],
+    color: '#4ade80',
+    desc: '擊墜敵機額外 +8 金幣與分數加倍',
+  },
+  {
+    id: 'bastion_salvo',
+    name: '堡壘齊射',
+    icon: '🚀',
+    elements: ['shield', 'rail'],
+    color: '#fde047',
+    desc: '暴擊率額外 +8%',
+  },
+];
 
 export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
   crit_core: {
@@ -6,6 +67,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '暴擊核心',
     icon: '⚡',
     rarity: 'epic',
+    element: 'rail',
     color: '#facc15',
     maxStacks: 5,
     summary: '全武器暴擊率 +15%，暴擊造成 1.65× 傷害',
@@ -16,6 +78,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '連鎖閃電',
     icon: '🌩',
     rarity: 'legendary',
+    element: 'electro',
     color: '#c084fc',
     maxStacks: 4,
     summary: '子彈命中 20% 觸發高壓電弧彈射鄰近目標並麻痺',
@@ -26,6 +89,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '吸血力場',
     icon: '💚',
     rarity: 'epic',
+    element: 'shield',
     color: '#4ade80',
     maxStacks: 4,
     summary: '每擊殺 30 架敵機回復 1 格護盾',
@@ -36,6 +100,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '無人機編隊',
     icon: '🛸',
     rarity: 'legendary',
+    element: 'rail',
     color: '#38bdf8',
     maxStacks: 3,
     summary: '部署 2 台自動追蹤攻擊僚機協同鎖定火力',
@@ -46,6 +111,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '超載反應爐',
     icon: '🔋',
     rarity: 'rare',
+    element: 'electro',
     color: '#fb923c',
     maxStacks: 5,
     summary: '大絕招充能速度 +25%，並立即獲得 35% 充能',
@@ -56,6 +122,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '極速填裝',
     icon: '🔥',
     rarity: 'rare',
+    element: 'flame',
     color: '#f87171',
     maxStacks: 5,
     summary: '主武器與次武器射擊速度 +18%',
@@ -66,6 +133,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '穿甲核心',
     icon: '🗡',
     rarity: 'epic',
+    element: 'rail',
     color: '#60a5fa',
     maxStacks: 4,
     summary: '無視 25% 魔王裝甲防禦，對能量護盾傷害 +35%',
@@ -76,6 +144,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '宙斯盾裝甲',
     icon: '🛡',
     rarity: 'rare',
+    element: 'shield',
     color: '#2dd4bf',
     maxStacks: 4,
     summary: '最大護盾上限 +1 格、立即修復 1 格，格擋率 +8%',
@@ -86,6 +155,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '狂熱催化劑',
     icon: '🌟',
     rarity: 'epic',
+    element: 'flame',
     color: '#fde047',
     maxStacks: 3,
     summary: 'FEVER 狂熱時間 +3 秒，觸發連擊門檻降低 5 擊',
@@ -96,6 +166,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '電磁擦彈場',
     icon: '🧲',
     rarity: 'rare',
+    element: 'electro',
     color: '#818cf8',
     maxStacks: 4,
     summary: '擦彈半徑 +16px、擦彈收益 +25%，道具磁吸加倍',
@@ -106,6 +177,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '賞金獵人',
     icon: '🪙',
     rarity: 'epic',
+    element: 'shield',
     color: '#fbbf24',
     maxStacks: 4,
     summary: '金幣收益 +30%，且對精英艦與魔王傷害 +15%',
@@ -116,6 +188,7 @@ export const TACTICAL_CHIPS: Record<TacticalChipId, TacticalChipDef> = {
     name: '處決衝擊波',
     icon: '💥',
     rarity: 'legendary',
+    element: 'flame',
     color: '#fb7185',
     maxStacks: 4,
     summary: '擊墜敵機 35% 引發電漿衝擊波濺射並震碎附近小型敵彈',
