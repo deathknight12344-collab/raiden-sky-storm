@@ -45,6 +45,42 @@ const SHIP_TINT_COLORS: Record<ShipId, string> = {
   seraph: '#facc15',
 };
 
+const RAIDEN_BOSS_SPRITE_MAP: Record<number, string> = {
+  1: 'raiden_boss_01_twin_bomber',
+  2: 'raiden_boss_03_land_dreadnought',
+  3: 'raiden_boss_07_stealth_wing',
+  4: 'raiden_boss_02_sea_carrier',
+  5: 'raiden_boss_04_spider_mech',
+  6: 'raiden_boss_08_orbital_satellite',
+  7: 'raiden_boss_05_sky_fortress',
+  8: 'raiden_boss_09_alien_cruiser',
+  9: 'raiden_boss_06_arctic_driller',
+  10: 'raiden_boss_10_omega_core',
+  11: 'raiden_u_boss_11_sub_carrier',
+  12: 'raiden_u_boss_17_lightning_spire',
+  13: 'raiden_u_boss_12_rail_crawler',
+  14: 'raiden_u_boss_14_emp_colossus',
+  15: 'raiden_u_boss_15_magma_behemoth',
+  16: 'raiden_u_boss_16_glacier_fortress',
+  17: 'raiden_u_boss_18_titan_interceptor',
+  18: 'raiden_u_boss_13_twin_ace_wing',
+  19: 'raiden_u_boss_19_omega_carrier',
+  20: 'raiden_u_boss_20_god_core',
+};
+
+const RAIDEN_ENEMY_SPRITE_MAP: Partial<Record<string, readonly string[]>> = {
+  scout: ['raiden_mob_base_delta_swarm', 'raiden_mob_city_police_vtol'],
+  interceptor: ['raiden_mob_storm_arc_fighter', 'raiden_mob_canyon_sand_raider'],
+  kamikaze: ['raiden_mob_kamikaze_dart', 'raiden_mob_reentry_heat_seeker'],
+  spinner: ['raiden_mob_mine_layer', 'raiden_sub_mirror_drone'],
+  drone: ['raiden_mob_foundry_slag_drone', 'raiden_sub_plasma_pod'],
+  gunship: ['raiden_mob_artillery_barge', 'raiden_mob_ocean_hydrofoil'],
+  sniper: ['raiden_mob_laser_trike', 'raiden_mob_cloak_phantom'],
+  carrier_mid: ['raiden_mob_shield_cruiser', 'raiden_mob_swarm_hive'],
+  bomber: ['raiden_mob_arctic_frost_wing', 'raiden_mob_dock_repair_pod'],
+  ace_elite: ['raiden_mob_omega_guard', 'raiden_mob_core_sentinel'],
+};
+
 export class SpriteLoader {
   private readonly cache = new Map<string, SpriteEntry>();
   private readonly tintedShipCache = new Map<ShipId, HTMLCanvasElement>();
@@ -55,7 +91,13 @@ export class SpriteLoader {
       if (key === 'jets49') {
         this.tintedShipCache.clear();
       }
-      if (key === 'mechs04' || key === 'jets49') {
+      if (
+        key === 'mechs04' ||
+        key === 'jets49' ||
+        key === 'raidenBoss01' ||
+        key === 'raidenBoss02' ||
+        key === 'raidenMobs'
+      ) {
         for (const fn of this.shipLoadListeners) fn();
       }
     });
@@ -145,30 +187,50 @@ export class SpriteLoader {
   }
 
   getBossSprite(stageId: number): DrawableSprite | null {
-    // Reserved #49 top-down carrier/boss pack slots
+    // 1. Reserved #49 top-down carrier/boss pack slots
     const jet49 = packLoader.getFirst(`jet_boss_${stageId}`, 'jet_boss_carrier');
     if (jet49) return jet49;
 
+    // 2. Local transparent PNG override
     const local = this.load(`boss:${stageId}`, `assets/bosses/boss_${stageId}.png`, false);
     if (local) return local;
 
-    // Fallback to #04 sci-fi mechs boss dreadnought
+    // 3. Dedicated Raiden 20-boss pack (pack_raiden_bosses_01/02)
+    const raidenKey = RAIDEN_BOSS_SPRITE_MAP[stageId];
+    if (raidenKey) {
+      const raidenBoss = packLoader.get(raidenKey);
+      if (raidenBoss) return raidenBoss;
+    }
+
+    // 4. Fallback to #04 sci-fi mechs boss dreadnought
     return packLoader.get('boss_dreadnought');
   }
 
   getBossTurretSprite(): DrawableSprite | null {
-    return packLoader.getFirst('jet_turret', 'enemy_turret');
+    return packLoader.getFirst(
+      'jet_turret',
+      'raiden_sub_plasma_pod',
+      'raiden_mob_artillery_barge',
+      'enemy_turret'
+    );
   }
 
   getEnemySprite(enemyType: string, sizeClass: string): DrawableSprite | null {
     if (enemyType === 'supply' || enemyType === 'golden_vault') {
       return null;
     }
-    // Reserved #49 top-down enemy jet slot
+    // 1. Reserved #49 top-down enemy jet slot
     const jet49 = packLoader.get(`jet_enemy_${enemyType}`);
     if (jet49) return jet49;
 
-    // Fallback to #04 sci-fi mechs enemy sprites
+    // 2. Dedicated Raiden enemy & wingman mob pack (pack_raiden_mobs)
+    const mobKeys = RAIDEN_ENEMY_SPRITE_MAP[enemyType];
+    if (mobKeys) {
+      const raidenMob = packLoader.getFirst(...mobKeys);
+      if (raidenMob) return raidenMob;
+    }
+
+    // 3. Fallback to #04 sci-fi mechs enemy sprites
     if (enemyType === 'turret' || enemyType === 'sniper' || sizeClass === 'medium') {
       return packLoader.getFirst('enemy_turret', 'enemy_drone');
     }

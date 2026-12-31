@@ -4,6 +4,29 @@ import type { RGBTuple, StageTheme } from '../game/types';
 import { packLoader } from '../systems/packLoader';
 import { parseHexToRgb } from './glowCache';
 
+const STAGE_RAIDEN_BG_MAP: Record<StageTheme, string> = {
+  clouds: 'bg_raiden_07_storm_clouds',
+  canyon: 'bg_raiden_04_desert_canyon',
+  cyber: 'bg_raiden_02_neon_city',
+  ocean: 'bg_raiden_01_night_ocean',
+  lava: 'bg_raiden_05_industrial_foundry',
+  orbital: 'bg_raiden_09_orbital_shipyard',
+  space: 'bg_raiden_03_airbase_runway',
+  hive: 'bg_raiden_10_alien_core',
+  glacier: 'bg_raiden_06_arctic_glacier',
+  rift: 'bg_raiden_08_stratosphere_fire',
+  solar: 'raiden_bg2_08_solar_flare_sky',
+  abyss_throne: 'raiden_bg2_01_abyss_trench',
+  junkyard: 'raiden_bg2_03_missile_silo',
+  matrix: 'raiden_bg2_02_cyber_highway',
+  toxic: 'raiden_bg2_05_plasma_refinery',
+  blackhole: 'raiden_bg2_10_singularity_hull',
+  crimson_nebula: 'raiden_bg2_07_eye_of_storm',
+  clockwork: 'raiden_bg2_04_salt_flats',
+  void_edge: 'raiden_bg2_06_aurora_ice',
+  genesis: 'raiden_bg2_09_ring_station',
+};
+
 const STAGE_BG33_MAP: Record<StageTheme, string> = {
   clouds: 'bg_sc_raiden_clouds',
   ocean: 'bg_sc_raiden_clouds',
@@ -95,13 +118,15 @@ export function drawBackground(
   c.fillStyle = grad;
   c.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-  // Layer 1A: #33 Seamless dark sci-fi backdrop (cached OffscreenCanvas horizontal scroll)
-  const bgKey = STAGE_BG33_MAP[st.theme] || 'bg_sc_space_nebula';
+  // Layer 1A: Raiden 20-stage seamless backdrop (pack_raiden_bg_01/02), falling back to #33
+  const primaryBgKey = STAGE_RAIDEN_BG_MAP[st.theme];
+  const fallbackBgKey = STAGE_BG33_MAP[st.theme] || 'bg_sc_space_nebula';
+  const bgKey = packLoader.has(primaryBgKey) ? primaryBgKey : fallbackBgKey;
   const bgTile = getCachedBgTile(bgKey);
   if (bgTile) {
     const scrollX = -((state.time * 28) % CANVAS_W);
     c.save();
-    c.globalAlpha = 0.42;
+    c.globalAlpha = bgKey === primaryBgKey ? 0.52 : 0.42;
     c.drawImage(bgTile as CanvasImageSource, scrollX, 0, CANVAS_W, CANVAS_H);
     c.drawImage(bgTile as CanvasImageSource, scrollX + CANVAS_W, 0, CANVAS_W, CANVAS_H);
     c.restore();

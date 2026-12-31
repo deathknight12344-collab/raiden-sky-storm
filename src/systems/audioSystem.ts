@@ -28,9 +28,19 @@ const REMOTE_MP3_TRACKS: Record<BgmScene, readonly string[]> = {
   lobby: [`${REMOTE_AUDIO_BASE}bgm_real_09_tactical_lobby.mp3`],
   normal: [
     `${REMOTE_AUDIO_BASE}bgm_real_08_raiden_mach_barrage.mp3`,
+    `${REMOTE_AUDIO_BASE}bgm_real_01_sci_fi_assault.mp3`,
+    `${REMOTE_AUDIO_BASE}bgm_real_03_cyber_overdrive.mp3`,
+    `${REMOTE_AUDIO_BASE}bgm_real_12_megaman_cyber_run.mp3`,
     `${REMOTE_AUDIO_BASE}bgm_real_16_ro_castle_epic.mp3`,
+    `${REMOTE_AUDIO_BASE}bgm_real_02_terran_frontier.mp3`,
+    `${REMOTE_AUDIO_BASE}bgm_real_10_protoss_sanctum.mp3`,
+    `${REMOTE_AUDIO_BASE}bgm_real_11_icecrown_citadel.mp3`,
   ],
-  boss: [`${REMOTE_AUDIO_BASE}bgm_real_17_space_dreadnought_boss.mp3`],
+  boss: [
+    `${REMOTE_AUDIO_BASE}bgm_real_17_space_dreadnought_boss.mp3`,
+    `${REMOTE_AUDIO_BASE}bgm_real_04_boss_apocalypse.mp3`,
+    `${REMOTE_AUDIO_BASE}bgm_real_14_reactor_meltdown.mp3`,
+  ],
   victory: [`${REMOTE_AUDIO_BASE}bgm_real_18_victory_triumph.mp3`],
 };
 
@@ -55,16 +65,64 @@ export const REMOTE_TRACK_CATALOG: readonly RemoteTrackEntry[] = [
     url: `${REMOTE_AUDIO_BASE}bgm_real_08_raiden_mach_barrage.mp3`,
   },
   {
+    id: '#01',
+    scene: 'normal',
+    title: '#01 星際突擊',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_01_sci_fi_assault.mp3`,
+  },
+  {
+    id: '#03',
+    scene: 'normal',
+    title: '#03 賽博超載',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_03_cyber_overdrive.mp3`,
+  },
+  {
+    id: '#12',
+    scene: 'normal',
+    title: '#12 疾走核心',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_12_megaman_cyber_run.mp3`,
+  },
+  {
     id: '#16',
     scene: 'normal',
     title: '#16 古城史詩',
     url: `${REMOTE_AUDIO_BASE}bgm_real_16_ro_castle_epic.mp3`,
   },
   {
+    id: '#02',
+    scene: 'normal',
+    title: '#02 鋼鐵邊境',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_02_terran_frontier.mp3`,
+  },
+  {
+    id: '#10',
+    scene: 'normal',
+    title: '#10 星靈聖殿',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_10_protoss_sanctum.mp3`,
+  },
+  {
+    id: '#11',
+    scene: 'normal',
+    title: '#11 冰封要塞',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_11_icecrown_citadel.mp3`,
+  },
+  {
     id: '#17',
     scene: 'boss',
     title: '#17 星際無畏艦',
     url: `${REMOTE_AUDIO_BASE}bgm_real_17_space_dreadnought_boss.mp3`,
+  },
+  {
+    id: '#04',
+    scene: 'boss',
+    title: '#04 末日降臨',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_04_boss_apocalypse.mp3`,
+  },
+  {
+    id: '#14',
+    scene: 'boss',
+    title: '#14 反應爐熔毀',
+    url: `${REMOTE_AUDIO_BASE}bgm_real_14_reactor_meltdown.mp3`,
   },
   {
     id: '#18',
@@ -1681,10 +1739,14 @@ export class AudioSystem {
     const list = REMOTE_MP3_TRACKS[scene];
     const url =
       overrideUrl ??
-      (scene === 'normal' ? list[Math.abs(stageIdx) % list.length] : list[0]);
+      (scene === 'normal' || scene === 'boss'
+        ? list[Math.abs(stageIdx) % list.length]
+        : list[0]);
     const catalogHit = REMOTE_TRACK_CATALOG.find((t) => t.url === url);
     const stageChanged =
-      scene === 'normal' && this.currentStageIdx !== stageIdx && !overrideUrl;
+      (scene === 'normal' || scene === 'boss') &&
+      (this.currentStageIdx !== stageIdx || this.activeMp3Url !== url) &&
+      !overrideUrl;
     this.currentStageIdx = stageIdx;
     if (overrideTitle) {
       this.activeTrackTitle = overrideTitle;

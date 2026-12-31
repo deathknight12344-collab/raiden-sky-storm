@@ -1,10 +1,22 @@
-// src/systems/packLoader.ts - taojinke-assets 遠端主題包非同步載入器 (v16.0)
-// 分批錯開載入 #35(晶片徽章) / #36(相位護盾與雷射VFX) / #33(無縫雲海背景) / #04(科幻戰機與無畏艦) / #23(弱點靶心)
-// 並預留 #49(pack_raiden_jets_3d.json 正俯視戰機與航母包) 貼圖鍵名插槽
+// src/systems/packLoader.ts - taojinke-assets 遠端主題包非同步載入器 (v16.3)
+// 整合 6 組雷電專屬滿配素材包（raidenBg01/02 20 張無縫背景、raidenBoss01/02 20 隻魔王、raidenMobs 20 種敵機/僚機、raidenVfx 10 種自發光 VFX）
+// 並保留 #35(晶片徽章) / #36(相位護盾與雷射VFX) / #33(無縫雲海背景) / #04(科幻戰機與無畏艦) / #23(弱點靶心) / #49(預留正俯視戰機包) 作為備援
 
 const PACKS_BASE = 'https://deathknight12344-collab.github.io/taojinke-assets/packs/';
 
-export type PackKey = 'badges35' | 'vfx36' | 'bg33' | 'mechs04' | 'vfx23' | 'jets49';
+export type PackKey =
+  | 'badges35'
+  | 'vfx36'
+  | 'bg33'
+  | 'mechs04'
+  | 'vfx23'
+  | 'jets49'
+  | 'raidenBg01'
+  | 'raidenBg02'
+  | 'raidenBoss01'
+  | 'raidenBoss02'
+  | 'raidenMobs'
+  | 'raidenVfx';
 
 const PACK_FILES: Record<PackKey, string> = {
   badges35: 'pack_roguelike_badges_3d.json',
@@ -13,7 +25,15 @@ const PACK_FILES: Record<PackKey, string> = {
   mechs04: 'pack_scifi_mechs.json',
   vfx23: 'pack_vfx_combat_3d.json',
   jets49: 'pack_raiden_jets_3d.json',
+  raidenBg01: 'pack_raiden_bg_01.json',
+  raidenBg02: 'pack_raiden_bg_02.json',
+  raidenBoss01: 'pack_raiden_bosses_01.json',
+  raidenBoss02: 'pack_raiden_bosses_02.json',
+  raidenMobs: 'pack_raiden_mobs.json',
+  raidenVfx: 'pack_raiden_vfx.json',
 };
+
+const BG_PACK_KEYS = new Set<PackKey>(['raidenBg01', 'raidenBg02', 'bg33']);
 
 class RemotePackLoader {
   private sprites: Record<string, HTMLImageElement | HTMLCanvasElement> = {};
@@ -36,27 +56,41 @@ class RemotePackLoader {
     if (this.started || typeof window === 'undefined') return;
     this.started = true;
 
-    // 第一批 (450ms): 戰術晶片徽章 (#35) 與相位護盾/雷射 VFX (#36)
+    // 第一批 (250ms): 雷電專屬自發光 VFX 與敵機/僚機素材包
+    window.setTimeout(() => {
+      void this.loadPack('raidenVfx');
+      void this.loadPack('raidenMobs');
+    }, 250);
+
+    // 第二批 (550ms): 戰術晶片徽章 (#35) 與雷電無縫背景組 01
     window.setTimeout(() => {
       void this.loadPack('badges35');
+      void this.loadPack('raidenBg01');
+    }, 550);
+
+    // 第三批 (900ms): 雷電魔王組 01 與相位護盾/雷射備援 (#36)
+    window.setTimeout(() => {
+      void this.loadPack('raidenBoss01');
       void this.loadPack('vfx36');
-    }, 450);
+    }, 900);
 
-    // 第二批 (850ms): 無縫暗色雲海/星雲背景 (#33)
+    // 第四批 (1300ms): 雷電無縫背景組 02 與究極魔王組 02
     window.setTimeout(() => {
-      void this.loadPack('bg33');
-    }, 850);
-
-    // 第三批 (1300ms): 科幻戰機/砲台/無畏艦 (#04) 與魔王弱點靶心 (#23)
-    window.setTimeout(() => {
-      void this.loadPack('mechs04');
-      void this.loadPack('vfx23');
+      void this.loadPack('raidenBg02');
+      void this.loadPack('raidenBoss02');
     }, 1300);
 
-    // 預留第四批 (1850ms): #49 正俯視戰機與航母包（尚未上架時靜默降級）
+    // 第五批 (1700ms): 備援背景 (#33)、科幻戰機 (#04) 與魔王弱點靶心 (#23)
+    window.setTimeout(() => {
+      void this.loadPack('bg33');
+      void this.loadPack('mechs04');
+      void this.loadPack('vfx23');
+    }, 1700);
+
+    // 預留第六批 (2100ms): #49 正俯視戰機與航母包（尚未上架時靜默降級）
     window.setTimeout(() => {
       void this.loadPack('jets49');
-    }, 1850);
+    }, 2100);
   }
 
   public async loadPack(key: PackKey): Promise<void> {
@@ -74,7 +108,7 @@ class RemotePackLoader {
         ([, val]) => typeof val === 'string' && val.startsWith('data:image/')
       );
 
-      const maxDim = this.isMobile ? 256 : 384;
+      const maxDim = BG_PACK_KEYS.has(key) ? (this.isMobile ? 384 : 512) : this.isMobile ? 256 : 384;
       const ids: string[] = [];
 
       await Promise.all(

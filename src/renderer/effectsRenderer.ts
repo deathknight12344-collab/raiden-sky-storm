@@ -379,8 +379,17 @@ export function drawLightningArcs(ctx: CanvasRenderingContext2D, state: GameStat
 export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePools): void {
   // Batched additive neon bloom pass (locked 60 FPS, zero shadowBlur)
   // v16.1: 0.65 opacity so player gunfire never obscures enemy danmaku
-  const laserSprite = packLoader.getFirst('vfx_laser_beam_cyan', 'vfx_laser_beam');
-  const missileTrailSprite = packLoader.getFirst('vfx_missile_trail', 'vfx_thruster_plume');
+  const laserSprite = packLoader.getFirst(
+    'vfx_raiden_blue_laser',
+    'vfx_laser_beam_cyan',
+    'vfx_laser_beam'
+  );
+  const missileTrailSprite = packLoader.getFirst(
+    'vfx_raiden_homing_missile',
+    'vfx_missile_trail',
+    'vfx_thruster_plume'
+  );
+  const vulcanSprite = packLoader.get('vfx_raiden_vulcan_spread');
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 0.65;
@@ -391,6 +400,9 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
     ctx.rotate(ang);
 
     if (b.type === 'vulcan') {
+      if (vulcanSprite) {
+        ctx.drawImage(vulcanSprite, -22, -11, 44, 22);
+      }
       drawGlowSprite(ctx, '#38bdf8', 0, 0, 19, 0.62);
       ctx.fillStyle = 'rgba(56,189,248,0.34)';
       ctx.beginPath();
@@ -405,7 +417,7 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       ctx.roundRect(-11, -1.9, 24, 3.8, 2);
       ctx.fill();
     } else if (b.type === 'laser') {
-      // Multi-layer high-contrast additive plasma laser beam (#36 sprite overlay)
+      // Multi-layer high-contrast additive plasma laser beam (pack_raiden_vfx / #36 sprite overlay)
       if (laserSprite) {
         ctx.drawImage(laserSprite, -42, -b.r * 2.2, 84, b.r * 4.4);
       }
@@ -519,7 +531,7 @@ export function drawPlayerBullets(ctx: CanvasRenderingContext2D, pools: GamePool
       drawGlowSprite(ctx, '#22d3ee', -8, 0, 24, 0.92);
       drawGlowSprite(ctx, '#fef08a', 4, 0, 14, 0.72);
       // Glowing counter-missile contrail
-      const trailSprite = packLoader.get('vfx_missile_trail');
+      const trailSprite = packLoader.getFirst('vfx_raiden_homing_missile', 'vfx_missile_trail');
       if (trailSprite) {
         ctx.drawImage(trailSprite, -30, -10, 30, 20);
       } else {
@@ -674,7 +686,7 @@ export function drawActiveUlt(ctx: CanvasRenderingContext2D, state: GameState): 
     } else {
       const a = Math.max(0, 1 - u.r / u.maxR);
       const rad = Math.max(1, u.r);
-      const novaSprite = packLoader.get('vfx_nova_shockwave');
+      const novaSprite = packLoader.getFirst('vfx_raiden_nuke_blast', 'vfx_nova_shockwave');
       if (novaSprite) {
         ctx.globalAlpha = a * 0.85;
         ctx.drawImage(novaSprite, u.x - rad, u.y - rad, rad * 2, rad * 2);
@@ -700,7 +712,7 @@ export function drawActiveUlt(ctx: CanvasRenderingContext2D, state: GameState): 
     drawNeonBeam(ctx, p.x + 20, p.y, CANVAS_W, h, '#0ea5e9', '#7dd3fc', '#ffffff');
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const laserSprite = packLoader.get('vfx_laser_beam_cyan');
+    const laserSprite = packLoader.getFirst('vfx_raiden_blue_laser', 'vfx_laser_beam_cyan');
     if (laserSprite) {
       ctx.globalAlpha = 0.72;
       ctx.drawImage(laserSprite, p.x + 20, p.y - h * 0.55, CANVAS_W - p.x, h * 1.1);
@@ -716,7 +728,7 @@ export function drawActiveUlt(ctx: CanvasRenderingContext2D, state: GameState): 
     const a = Math.max(0, u.timer / u.maxTimer);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const empSprite = packLoader.get('vfx_emp_ring');
+    const empSprite = packLoader.getFirst('vfx_raiden_plasma_whip', 'vfx_emp_ring');
     const empR = Math.max(1, u.r);
     if (empSprite) {
       ctx.globalAlpha = a * 0.8;
@@ -737,7 +749,7 @@ export function drawActiveUlt(ctx: CanvasRenderingContext2D, state: GameState): 
   }
 }
 
-/** Phase Reflect Tactical Energy Shield Field (#36 vfx_phase_shield additive overlay, zero shadowBlur) */
+/** Phase Reflect Tactical Energy Shield Field (pack_raiden_vfx / #36 vfx_phase_shield additive overlay, zero shadowBlur) */
 export function drawPhaseReflectShield(
   ctx: CanvasRenderingContext2D,
   state: GameState
@@ -757,7 +769,7 @@ export function drawPhaseReflectShield(
   ctx.arc(p.x, p.y, fieldR, 0, Math.PI * 2);
   ctx.fill();
 
-  const shieldSprite = packLoader.get('vfx_phase_shield');
+  const shieldSprite = packLoader.getFirst('vfx_raiden_phase_shield', 'vfx_phase_shield');
   if (shieldSprite) {
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -842,6 +854,7 @@ export function drawParticlesAndShockwaves(
   ctx.globalCompositeOperation = 'lighter';
 
   const novaSprite = packLoader.getFirst(
+    'vfx_raiden_boss_break',
     'vfx_nova_shockwave',
     'vfx_armor_break',
     'vfx_shockwave'
