@@ -424,9 +424,9 @@ export function triggerUlt(
   state: GameState,
   pools: GamePools,
   onUltChanged: () => void
-): void {
+): boolean {
   const p = state.player;
-  if (p.ultStocks <= 0 || state.ultActive) return;
+  if (p.ultStocks <= 0 || state.ultActive) return false;
   p.ultStocks--;
   onUltChanged();
 
@@ -511,6 +511,7 @@ export function triggerUlt(
       state.boss.hitFlash = 0.35;
     }
   }
+  return true;
 }
 
 /**

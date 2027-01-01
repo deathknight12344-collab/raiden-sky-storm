@@ -434,8 +434,8 @@ function getOctaveBassHit(
 export class AudioSystem {
   ctx: AudioContext | null = null;
   muted = false;
-  bgmVolume = 0.7;
-  sfxVolume = 0.8;
+  bgmVolume = 0.80;
+  sfxVolume = 0.92;
 
   private synthTimer: number | null = null;
   private bgmStep = 0;
@@ -519,6 +519,25 @@ export class AudioSystem {
   constructor() {
     this.loadSettings();
     this.bindGlobalUnlock();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this.activeMp3?.pause();
+          this.fadingMp3?.pause();
+          if (this.ctx && this.ctx.state === 'running') {
+            void this.ctx.suspend().catch(() => {});
+          }
+        } else if (!this.bgmPaused && this.bgmActive) {
+          if (this.ctx && this.ctx.state === 'suspended') {
+            void this.ctx.resume().catch(() => {});
+          }
+          if (this.activeSource === 'mp3' && this.activeMp3 && !this.muted) {
+            const p = this.activeMp3.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          }
+        }
+      });
+    }
   }
 
   private bindGlobalUnlock(): void {
@@ -778,7 +797,7 @@ export class AudioSystem {
     if (this.bgmMasterGain && this.ctx) {
       const now = this.ctx.currentTime;
       this.bgmMasterGain.gain.cancelScheduledValues(now);
-      this.bgmMasterGain.gain.setTargetAtTime(masterBgm * 0.82, now, 0.015);
+      this.bgmMasterGain.gain.setTargetAtTime(masterBgm * 0.95, now, 0.015);
     }
     if (this.sfxMasterGain && this.ctx) {
       const now = this.ctx.currentTime;
@@ -849,7 +868,7 @@ export class AudioSystem {
     compressor.release.value = 0.14;
 
     const masterGain = ctx.createGain();
-    masterGain.gain.value = (this.muted ? 0 : this.bgmVolume) * 0.82;
+    masterGain.gain.value = (this.muted ? 0 : this.bgmVolume) * 0.95;
 
     // Dry path into Master Warm Lowpass -> Compressor -> Master Gain
     bgmMixBus.connect(masterWarmLowpass);

@@ -88,8 +88,11 @@ export class SpriteLoader {
 
   constructor() {
     packLoader.onPackLoaded((key) => {
-      if (key === 'jets49') {
+      if (key === 'mechs04' || key === 'jets49') {
         this.tintedShipCache.clear();
+        for (const id of SHIP_ORDER) {
+          this.getTintedHeroFighter(id);
+        }
       }
       if (
         key === 'mechs04' ||
@@ -235,6 +238,13 @@ export class SpriteLoader {
       return packLoader.getFirst('enemy_turret', 'enemy_drone');
     }
     return packLoader.get('enemy_drone');
+  }
+
+  getWingmanSprite(kind: 'drone' | 'pod'): DrawableSprite | null {
+    if (kind === 'drone') {
+      return packLoader.getFirst('raiden_sub_mirror_drone', 'raiden_sub_plasma_pod');
+    }
+    return packLoader.getFirst('raiden_sub_plasma_pod', 'raiden_sub_mirror_drone');
   }
 
   preloadShips(): void {

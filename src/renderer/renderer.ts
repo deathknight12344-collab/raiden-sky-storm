@@ -22,6 +22,7 @@ import { drawEnemy } from './enemyRenderer';
 import { drawAdditiveRing, drawGlowSprite, drawMuzzleFlash } from './glowCache';
 import { drawMiniBoss } from './miniBossRenderer';
 import { drawPlayerAfterimage, drawPlayerShip } from './shipRenderer';
+import { getSpriteDimensions, spriteLoader } from './spriteLoader';
 
 export class GameRenderer {
   private readonly ctx: CanvasRenderingContext2D;
@@ -60,6 +61,7 @@ export class GameRenderer {
 
       // Autonomous Tactical Drone Squad wingmen (from 【無人機編隊】 chip)
       const drones = getTacticalDronePositions(state);
+      const droneSprite = spriteLoader.getWingmanSprite('drone');
       for (const drone of drones) {
         ctx.save();
         ctx.translate(drone.x, drone.y);
@@ -67,25 +69,37 @@ export class GameRenderer {
         ctx.globalCompositeOperation = 'lighter';
         drawGlowSprite(ctx, '#38bdf8', 0, 0, 18, 0.72);
         ctx.restore();
-        ctx.fillStyle = '#0f172a';
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(11, 0);
-        ctx.lineTo(-6, -7);
-        ctx.lineTo(-3, 0);
-        ctx.lineTo(-6, 7);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#e0f2fe';
-        ctx.beginPath();
-        ctx.arc(2, 0, 2.5, 0, Math.PI * 2);
-        ctx.fill();
+        if (droneSprite) {
+          const dDim = getSpriteDimensions(droneSprite);
+          const dFit = Math.min(26 / dDim.h, 26 / dDim.w);
+          const dw = dDim.w * dFit;
+          const dh = dDim.h * dFit;
+          ctx.save();
+          ctx.rotate(Math.PI / 2);
+          ctx.drawImage(droneSprite, -dw * 0.5, -dh * 0.5, dw, dh);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = '#0f172a';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(11, 0);
+          ctx.lineTo(-6, -7);
+          ctx.lineTo(-3, 0);
+          ctx.lineTo(-6, 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#e0f2fe';
+          ctx.beginPath();
+          ctx.arc(2, 0, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
 
       if (p.secondary === 'orbit') {
+        const podSprite = spriteLoader.getWingmanSprite('pod');
         for (const pod of getOrbitPodPositions(state)) {
           ctx.save();
           ctx.translate(pod.x, pod.y);
@@ -93,17 +107,28 @@ export class GameRenderer {
           ctx.globalCompositeOperation = 'lighter';
           drawGlowSprite(ctx, '#4ade80', 0, 0, 20, 0.8);
           ctx.restore();
-          ctx.fillStyle = 'rgba(74,222,128,0.35)';
-          ctx.beginPath();
-          ctx.arc(0, 0, 12, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#4ade80';
-          ctx.beginPath();
-          ctx.arc(0, 0, 6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
+          if (podSprite) {
+            const pDim = getSpriteDimensions(podSprite);
+            const pFit = Math.min(28 / pDim.h, 28 / pDim.w);
+            const pw = pDim.w * pFit;
+            const ph = pDim.h * pFit;
+            ctx.save();
+            ctx.rotate(Math.PI / 2);
+            ctx.drawImage(podSprite, -pw * 0.5, -ph * 0.5, pw, ph);
+            ctx.restore();
+          } else {
+            ctx.fillStyle = 'rgba(74,222,128,0.35)';
+            ctx.beginPath();
+            ctx.arc(0, 0, 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#4ade80';
+            ctx.beginPath();
+            ctx.arc(0, 0, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
           ctx.restore();
         }
       }

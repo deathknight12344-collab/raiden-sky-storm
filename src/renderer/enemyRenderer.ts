@@ -130,11 +130,14 @@ export function drawEnemy(
     const dim = getSpriteDimensions(enemySprite);
     const maxW = Math.max(36, e.w * 1.25);
     const maxH = Math.max(30, e.h * 1.25);
-    const scale = Math.min(maxW / dim.w, maxH / dim.h);
+    const scale = Math.min(maxW / dim.h, maxH / dim.w);
     const drawW = dim.w * scale;
     const drawH = dim.h * scale;
-    drawEnemyThruster(c, drawW * 0.36, 0, e.sizeClass === 'medium' ? 20 : 12, e.sizeClass === 'medium' ? 5 : 3, es.trim, e.t);
+    drawEnemyThruster(c, maxW * 0.36, 0, e.sizeClass === 'medium' ? 20 : 12, e.sizeClass === 'medium' ? 5 : 3, es.trim, e.t);
+    c.save();
+    c.rotate(Math.PI / 2);
     c.drawImage(enemySprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    c.restore();
     if (flash) {
       c.save();
       c.globalCompositeOperation = 'lighter';

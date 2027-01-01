@@ -64,8 +64,13 @@ export class UIManager {
         const btn = document.getElementById('btn-pause');
         if (btn) btn.textContent = paused ? '繼續' : '暫停';
         const pauseOverlay = document.getElementById('screen-pause');
+        const showPause = paused && this.engine.state.running;
         if (pauseOverlay) {
-          pauseOverlay.classList.toggle('hidden', !paused || !this.engine.state.running);
+          pauseOverlay.classList.toggle('hidden', !showPause);
+        }
+        const thumbBar = document.getElementById('thumb-action-bar');
+        if (thumbBar) {
+          thumbBar.classList.toggle('hidden', showPause);
         }
         this.syncPauseOverlayUI();
       },
@@ -173,7 +178,7 @@ export class UIManager {
             : s.coopTrack === 'peerjs'
               ? '軌 2 PeerJS 跨機'
               : '軌 3 WebRTC 手動 SDP';
-        statusEl.textContent = `🤝 雙人合作中（${trackLabel}・1.5x 難度）`;
+        statusEl.textContent = `🤝 雙人合作中（${trackLabel}・2.2x 難度）`;
       } else {
         statusEl.textContent = '單人出擊模式';
       }
@@ -500,6 +505,9 @@ export class UIManager {
     }
 
     this.renderAceContractButtons();
+    document.getElementById('btn-chip-confirm')?.addEventListener('click', () => {
+      this.confirmChipSelection();
+    });
   }
 
   private switchLobbyTab(tab: 'hangar' | 'sortie' | 'social'): void {
@@ -551,6 +559,7 @@ export class UIManager {
     document.getElementById('screen-chip-select')?.classList.add('hidden');
     document.getElementById('screen-bounties')?.classList.add('hidden');
     document.getElementById('hud-controls')?.classList.remove('hidden');
+    document.getElementById('thumb-action-bar')?.classList.remove('hidden');
     const pauseBtn = document.getElementById('btn-pause');
     if (pauseBtn) pauseBtn.textContent = '暫停';
   }
@@ -1054,12 +1063,17 @@ export class UIManager {
         btn.addEventListener('click', () => {
           const chipId = btn.dataset.pickChip as TacticalChipId | undefined;
           if (!chipId) return;
+          // 雙擊 / 再點一次同一張卡片直接裝備（防誤觸與平板備援）
+          if (this.selectedPreviewChipId === chipId) {
+            this.confirmChipSelection();
+            return;
+          }
           this.selectedPreviewChipId = chipId;
           gridEl.querySelectorAll<HTMLButtonElement>('[data-pick-chip]').forEach((el) => {
             const isSel = el.dataset.pickChip === chipId;
             el.classList.toggle('selected', isSel);
             const cta = el.querySelector('.chip-card-cta');
-            if (cta) cta.textContent = isSel ? '✅ 已選取（請點下方確認）' : '點選預覽';
+            if (cta) cta.textContent = isSel ? '✅ 已選取（再點一次或按確認裝備）' : '點選預覽';
           });
           const def = TACTICAL_CHIPS[chipId];
           const elemMeta = CHIP_ELEMENT_META[def.element];
@@ -1070,36 +1084,9 @@ export class UIManager {
                 ? `<b style="color:${def.color};">${def.icon} ${def.name}</b> [${elemMeta.name}] — ⚡ 啟動連鎖共鳴：<b style="color:#fb923c;">${syns.map((s) => `${s.icon}${s.name}（${s.desc}）`).join(' / ')}</b>`
                 : `<b style="color:${def.color};">${def.icon} ${def.name}</b> [${elemMeta.name}] — ${def.summary}`;
           }
-          if (confirmBtn) confirmBtn.disabled = false;
+          const liveConfirmBtn = document.getElementById('btn-chip-confirm') as HTMLButtonElement | null;
+          if (liveConfirmBtn) liveConfirmBtn.disabled = false;
         });
-      });
-    }
-
-    if (confirmBtn) {
-      const cloned = confirmBtn.cloneNode(true) as HTMLButtonElement;
-      confirmBtn.parentNode?.replaceChild(cloned, confirmBtn);
-      cloned.disabled = true;
-      cloned.addEventListener('click', () => {
-        const chipId = this.selectedPreviewChipId;
-        if (!chipId) return;
-        this.engine.selectTacticalChip(chipId);
-        this.engine.state.chipPicksRemaining = Math.max(
-          0,
-          (this.engine.state.chipPicksRemaining || 1) - 1
-        );
-        const pending = this.pendingStageSummary;
-        if (this.engine.state.chipPicksRemaining > 0 && pending) {
-          pending.chipChoices = rollChipChoices(this.engine.state, 3);
-          this.showChipSelectScreen(pending);
-          return;
-        }
-        document.getElementById('screen-chip-select')?.classList.add('hidden');
-        this.pendingStageSummary = null;
-        if (pending) {
-          pending.playerHp = this.engine.state.player.hp;
-          pending.playerMaxHp = this.engine.state.player.maxHp;
-          this.renderStageClearSummary(pending, chipId);
-        }
       });
     }
 
@@ -1121,7 +1108,44 @@ export class UIManager {
       }
     }
 
+    document.getElementById('thumb-action-bar')?.classList.add('hidden');
     document.getElementById('screen-chip-select')?.classList.remove('hidden');
+  }
+
+  private confirmChipSelection(): void {
+    const chipId = this.selectedPreviewChipId;
+    if (!chipId) return;
+    try {
+      this.engine.selectTacticalChip(chipId);
+      this.engine.state.chipPicksRemaining = Math.max(
+        0,
+        (this.engine.state.chipPicksRemaining || 1) - 1
+      );
+      const pending = this.pendingStageSummary;
+      if (this.engine.state.chipPicksRemaining > 0 && pending) {
+        pending.chipChoices = rollChipChoices(this.engine.state, 3);
+        this.showChipSelectScreen(pending);
+        return;
+      }
+      document.getElementById('screen-chip-select')?.classList.add('hidden');
+      this.engine.state.paused = false;
+      this.pendingStageSummary = null;
+      this.selectedPreviewChipId = null;
+      if (pending) {
+        pending.playerHp = this.engine.state.player.hp;
+        pending.playerMaxHp = this.engine.state.player.maxHp;
+        this.renderStageClearSummary(pending, chipId);
+      } else {
+        this.engine.advanceToNextStage();
+      }
+    } catch (err) {
+      console.error('confirmChipSelection error:', err);
+      document.getElementById('screen-chip-select')?.classList.add('hidden');
+      this.engine.state.paused = false;
+      this.pendingStageSummary = null;
+      this.selectedPreviewChipId = null;
+      this.engine.advanceToNextStage();
+    }
   }
 
   private renderStageClearSummary(
@@ -1233,7 +1257,7 @@ export class UIManager {
           `<button class="btn btn-boss-rush" id="end-btn-next">🔥 迎戰 S${summary.stageId + 1}：${summary.nextBossName ?? ''} ➔</button>` +
           `<button class="btn btn-normal" id="end-btn-menu">返回選單</button>`;
         document.getElementById('end-btn-next')?.addEventListener('click', () => {
-          this.engine.loadStage(this.engine.state.stageIdx + 1, true, true);
+          this.engine.advanceToNextStage();
         });
       } else if (isEndless) {
         actionsEl.innerHTML =
@@ -1241,8 +1265,7 @@ export class UIManager {
           `<button class="btn btn-endless" id="end-btn-next">♾ 深入 W${summary.endlessWave} ➔</button>` +
           `<button class="btn btn-normal" id="end-btn-menu">返回選單</button>`;
         document.getElementById('end-btn-next')?.addEventListener('click', () => {
-          const nextIdx = (this.engine.state.stageIdx + 1) % STAGES.length;
-          this.engine.loadStage(nextIdx, true, false);
+          this.engine.advanceToNextStage();
         });
       } else {
         actionsEl.innerHTML =
@@ -1250,7 +1273,7 @@ export class UIManager {
           `<button class="btn btn-easy" id="end-btn-next">進入 Stage ${summary.stageId + 1}：${summary.nextStageName ?? ''} ➔</button>` +
           `<button class="btn btn-normal" id="end-btn-menu">返回選單</button>`;
         document.getElementById('end-btn-next')?.addEventListener('click', () => {
-          this.engine.loadStage(this.engine.state.stageIdx + 1, true);
+          this.engine.advanceToNextStage();
         });
       }
       document.getElementById('end-btn-hangar')?.addEventListener('click', () => {

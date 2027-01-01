@@ -32,10 +32,12 @@ export function spawnBoss(state: GameState): void {
   const st = currentStage(state);
   const bCfg = st.boss;
   // 4 條獨立血條＋平滑裝甲防禦力 (Stage 1: 12% 減傷 → Stage 20: 36% 減傷)
-  // v16.1: 雙打模式自動套用 1.5x 難度縮放
-  const coopMul = state.coopActive ? 1.5 : 1.0;
-  const barHp = Math.round(bCfg.hp * state.diff.bossHpMul * 0.36 * coopMul);
-  const turretHp = Math.max(45, Math.round(barHp * 0.42));
+  // v16.4: 雙打模式 2.2x 縮放，本體血量 +80%（S10 後額外遞增），副砲血量 +50%
+  const coopMul = state.coopActive ? 2.2 : 1.0;
+  const lateStageMul = state.stageIdx >= 9 ? 1 + (state.stageIdx - 8) * 0.08 : 1.0;
+  const baseBarHp = bCfg.hp * state.diff.bossHpMul * 0.36 * coopMul;
+  const barHp = Math.round(baseBarHp * 1.8 * lateStageMul);
+  const turretHp = Math.max(68, Math.round(baseBarHp * 0.42 * 1.5 * lateStageMul));
   const armorDef = Math.min(0.36, 0.12 + state.stageIdx * 0.013);
   const hasShield =
     bCfg.style === 'flagship' ||
@@ -81,7 +83,7 @@ export function spawnBoss(state: GameState): void {
     hitFlash: 0,
     stunTimer: 0,
     breakGauge: 0,
-    breakMax: 100,
+    breakMax: 160,
     breakTimer: 0,
     breakArcCd: 0,
     dying: false,
@@ -90,6 +92,15 @@ export function spawnBoss(state: GameState): void {
     berserkArcCd: 0,
     mirages: [],
     portals: [],
+    phaseShiftTriggered: false,
+    phaseInvulnTimer: 0,
+    snipeBurstCd: 2.4,
+    pierceLaserCd: 4.5,
+    pierceLaserState: 'idle',
+    pierceLaserTimer: 0,
+    pierceLaserY: CANVAS_H / 2,
+    enrageTimer: 0,
+    breakCount: 0,
     turrets: [
       {
         id: 0,
@@ -133,10 +144,13 @@ export function addBossBreak(state: GameState, pools: GamePools, amount: number)
   bs.breakGauge = Math.min(bs.breakMax, bs.breakGauge + amount);
   if (bs.breakGauge >= bs.breakMax) {
     bs.breakGauge = bs.breakMax;
-    bs.breakTimer = 3.5;
+    bs.breakCount++;
+    bs.breakTimer = 2.5;
     bs.breakArcCd = 0;
     bs.laserState = 'idle';
     bs.laserTimer = 0;
+    bs.pierceLaserState = 'idle';
+    bs.pierceLaserTimer = 0;
     bs.hitFlash = 0.42;
 
     // Clear all enemy bullets on screen with sparkling shatter feedback
@@ -155,7 +169,7 @@ export function addBossBreak(state: GameState, pools: GamePools, amount: number)
     spawnShockwave(pools, bs.x, bs.y, 210, '#38bdf8');
     audioSys.armorBreak();
     spawnFloatText(pools, bs.x, bs.y - 42, '⚡ ARMOR BREAK! ⚡', '#fde047', 1.65);
-    showBanner(state, '⚡ ARMOR BREAK！魔王電弧癱瘓 3.5 秒・承受 2.0 倍暴擊傷害！');
+    showBanner(state, '⚡ ARMOR BREAK！魔王電弧癱瘓 2.5 秒・承受 2.0 倍暴擊傷害！');
   }
 }
 
@@ -218,6 +232,10 @@ export function applyDamageToBoss(
 ): void {
   const bs = state.boss;
   if (!bs || bs.dying) return;
+  if (bs.phaseInvulnTimer > 0) {
+    audioSys.shieldBlock();
+    return;
+  }
   const isBroken = bs.breakTimer > 0;
 
   // 魔王防禦減傷系統（電漿雷射、穿甲核心晶片、或 ARMOR BREAK 破防狀態下無視／穿透防禦！）
@@ -237,6 +255,31 @@ export function applyDamageToBoss(
   }
 
   bs.hp -= realDmg;
+  if (!bs.phaseShiftTriggered && bs.barsLeft === 3 && bs.hp <= 0) {
+    bs.phaseShiftTriggered = true;
+    bs.phaseInvulnTimer = 0.8;
+    bs.barsLeft = 2;
+    bs.phase = 2;
+    bs.maxHp = Math.round(bs.maxHp * 1.08);
+    bs.hp = bs.maxHp;
+    bs.hitFlash = 0.35;
+    bs.laserState = 'idle';
+    bs.laserTimer = 0;
+    bs.pierceLaserState = 'idle';
+    bs.pierceLaserTimer = 0;
+    if (pools) {
+      pools.eBullets.clear();
+      spawnShockwave(pools, bs.x, bs.y, 340, '#ef4444');
+      spawnBigExplosion(pools, bs.x, bs.y, '#ef4444', 1.4);
+    }
+    state.bossBerserkWaveTimer = 0.85;
+    state.bossBerserkWaveX = bs.x;
+    state.bossBerserkWaveY = bs.y;
+    triggerRadialImpactFlash(state, bs.x, bs.y, '#ef4444', 0.42, 26, 0.07, 0.032);
+    audioSys.subBassBoom(1.15);
+    showBanner(state, '🔥 魔王 50% 鎖血轉階段（0.8s 無敵）！');
+    return;
+  }
   bs.hitFlash = isBroken ? 0.09 : 0.06;
 
   if (isBroken) {
@@ -1344,6 +1387,7 @@ export function updateBoss(
 
   if (bs.hitFlash > 0) bs.hitFlash -= dt;
   if (bs.stunTimer > 0) bs.stunTimer -= dt;
+  if (bs.phaseInvulnTimer > 0) bs.phaseInvulnTimer = Math.max(0, bs.phaseInvulnTimer - dt);
 
   // 衰減分身投影與次元傳送門壽命
   for (let i = bs.mirages.length - 1; i >= 0; i--) {
@@ -1530,6 +1574,7 @@ export function updateBoss(
     }
     if (bs.breakTimer <= 0) {
       bs.breakGauge = 0;
+      bs.breakMax = Math.round(bs.breakMax * 1.3);
     }
     return;
   }
@@ -1540,6 +1585,19 @@ export function updateBoss(
     return;
   }
 
+  // 75 秒未擊破強制進入狂暴加速
+  const prevEnrage = bs.enrageTimer;
+  bs.enrageTimer += dt;
+  if (prevEnrage < 75 && bs.enrageTimer >= 75) {
+    bs.berserk = true;
+    bs.phase = 3;
+    audioSys.syncBgmIntensity(state.feverTimer > 0, true);
+    showBanner(state, '🔥 戰鬥超時 75 秒！魔王進入狂暴加速！');
+  }
+  const enraged75 = bs.enrageTimer >= 75;
+  const cdRate = state.diff.fireRateMul * (1 / 0.75) * (enraged75 ? 1.3 : 1.0);
+  const bulletMul = 1.2 * (enraged75 ? 1.18 : 1.0);
+
   const moveSpd =
     (bs.style === 'stealth' || bs.style === 'valkyrie_boss'
       ? 2.2
@@ -1547,14 +1605,14 @@ export function updateBoss(
         ? 0.85
         : 1.15) +
     (bs.phase - 1) * 0.35;
-  if (bs.laserState !== 'fire') {
+  if (bs.laserState !== 'fire' && bs.pierceLaserState !== 'fire') {
     bs.y = CANVAS_H / 2 + Math.sin(bs.t * moveSpd) * (bs.style === 'train' ? 100 : 142);
     if (bs.style === 'stealth' || bs.style === 'omega' || bs.style === 'valkyrie_boss') {
       bs.x = bs.targetX + Math.cos(bs.t * 1.7) * 52;
     }
   }
 
-  const spdBase = (195 + bs.phase * 16 + state.stageIdx * 2.5) * state.diff.bulletSpeedMul;
+  const spdBase = (195 + bs.phase * 16 + state.stageIdx * 2.5) * state.diff.bulletSpeedMul * bulletMul;
 
   // Stage 16 暗星克羅諾斯：週期性黑洞引力牽引玩家
   if (bs.style === 'blackhole_lord' && Math.sin(bs.t * 1.4) > 0.25) {
@@ -1564,28 +1622,82 @@ export function updateBoss(
   }
 
   // === 1. S1~S20 各自獨立專屬主攻擊 ===
-  bs.fanCd -= dt * state.diff.fireRateMul;
+  bs.fanCd -= dt * cdRate;
   if (bs.fanCd <= 0 && bs.laserState === 'idle') {
     fireBossMainAttack(state, pools, bs, spdBase);
   }
 
   // === 1.5. S1~S20 專屬二階段／狂暴招牌必殺技 ===
   if (bs.phase >= 2 && bs.laserState === 'idle') {
-    bs.specialCd -= dt * state.diff.fireRateMul;
+    bs.specialCd -= dt * cdRate;
     if (bs.specialCd <= 0) {
       fireBossSignatureSpecial(state, pools, bs, spdBase);
     }
   }
 
+  // === 1.8. 自機狙擊連發彈（3 發高速連射）===
+  bs.snipeBurstCd -= dt * cdRate;
+  if (bs.snipeBurstCd <= 0 && bs.laserState === 'idle' && bs.pierceLaserState === 'idle') {
+    const snipeSpd = (340 + state.stageIdx * 5) * state.diff.bulletSpeedMul * bulletMul;
+    for (let k = 0; k < 3; k++) {
+      state.scheduledEvents.push({
+        t: k * 0.11,
+        fn: () => {
+          const b = state.boss;
+          if (!b || b.dying || b.breakTimer > 0) return;
+          const ang = Math.atan2(state.player.y - b.y, state.player.x - (b.x - 58));
+          spawnEnemyBullet(pools, {
+            x: b.x - 58,
+            y: b.y,
+            vx: Math.cos(ang) * snipeSpd,
+            vy: Math.sin(ang) * snipeSpd,
+            r: 6.4,
+            color: '#ff1744',
+            shape: 'diamond',
+            rot: ang,
+          });
+        },
+      });
+    }
+    bs.snipeBurstCd = bs.phase === 3 ? 2.4 : 3.2;
+  }
+
+  // === 1.9. 0.65 秒紅線預警貫穿雷射 ===
+  if (bs.pierceLaserState === 'idle') {
+    bs.pierceLaserCd -= dt * cdRate;
+    if (bs.pierceLaserCd <= 0 && bs.laserState === 'idle') {
+      bs.pierceLaserState = 'warn';
+      bs.pierceLaserTimer = 0.65;
+      bs.pierceLaserY = Math.max(40, Math.min(CANVAS_H - 40, p.y));
+      audioSys.laserWarn();
+    }
+  } else if (bs.pierceLaserState === 'warn') {
+    bs.pierceLaserTimer -= dt;
+    if (bs.pierceLaserTimer <= 0) {
+      bs.pierceLaserState = 'fire';
+      bs.pierceLaserTimer = 0.55;
+      audioSys.bossLaser();
+    }
+  } else if (bs.pierceLaserState === 'fire') {
+    bs.pierceLaserTimer -= dt;
+    if (p.invuln <= 0 && p.x < bs.x - 35 && Math.abs(p.y - bs.pierceLaserY) < 20) {
+      onPlayerDamage();
+    }
+    if (bs.pierceLaserTimer <= 0) {
+      bs.pierceLaserState = 'idle';
+      bs.pierceLaserCd = bs.phase === 3 ? 4.2 : 5.4;
+    }
+  }
+
   // === 2. 副砲狙擊齊射（部位破壞後該側停止射擊）===
-  bs.turretCd -= dt * state.diff.fireRateMul;
+  bs.turretCd -= dt * cdRate;
   if (bs.turretCd <= 0) {
     for (const turret of bs.turrets) {
       if (turret.destroyed) continue;
       const tx = bs.x + turret.ox;
       const ty = bs.y + turret.oy;
       const ang = Math.atan2(p.y - ty, p.x - (bs.x - 45));
-      const spd = (275 + state.stageIdx * 5) * state.diff.bulletSpeedMul;
+      const spd = (275 + state.stageIdx * 5) * state.diff.bulletSpeedMul * bulletMul;
       spawnEnemyBullet(pools, {
         x: tx,
         y: ty,
@@ -1602,7 +1714,7 @@ export function updateBoss(
       if (!bs.turrets[1].destroyed) diamondOffsets.push(30);
       diamondOffsets.forEach((oy) => {
         const ang = Math.atan2(p.y - (bs.y + oy), p.x - (bs.x - 55));
-        const spd = (315 + state.stageIdx * 5) * state.diff.bulletSpeedMul;
+        const spd = (315 + state.stageIdx * 5) * state.diff.bulletSpeedMul * bulletMul;
         spawnEnemyBullet(pools, {
           x: bs.x - 58,
           y: bs.y + oy,
@@ -1621,11 +1733,11 @@ export function updateBoss(
 
   // === 3. 二、三階段螺旋彈幕 ===
   if (bs.phase >= 2) {
-    bs.spiralCd -= dt * state.diff.fireRateMul;
+    bs.spiralCd -= dt * cdRate;
     if (bs.spiralCd <= 0) {
       bs.spiralAngle += bs.style === 'omega' ? 0.44 : 0.34;
       const arms = (bs.phase === 3 ? 6 : 4) + (bs.style === 'omega' ? 2 : 0);
-      const spd = (185 + state.stageIdx * 2) * state.diff.bulletSpeedMul;
+      const spd = (185 + state.stageIdx * 2) * state.diff.bulletSpeedMul * bulletMul;
       for (let i = 0; i < arms; i++) {
         const a = bs.spiralAngle + ((Math.PI * 2) / arms) * i;
         spawnEnemyBullet(pools, {

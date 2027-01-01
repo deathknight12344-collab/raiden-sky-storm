@@ -131,6 +131,8 @@ export class GameEngine {
   private reflectUiSyncCd = 0;
   private sessionSaveCd = 2.0;
   private lastClientInputAt = 0;
+  private reflectBufferTimer = 0;
+  private ultBufferTimer = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     const isMobile =
@@ -308,6 +310,8 @@ export class GameEngine {
     const st = currentStage(s);
     s.running = true;
     s.paused = false;
+    this.reflectBufferTimer = 0;
+    this.ultBufferTimer = 0;
     s.stageElapsed = isBossRush ? st.duration : 0;
     s.wave = isBossRush ? 5 : 1;
     s.waveTimer = 0;
@@ -581,6 +585,8 @@ export class GameEngine {
   returnToLobby(): void {
     this.state.running = false;
     this.state.paused = false;
+    this.reflectBufferTimer = 0;
+    this.ultBufferTimer = 0;
     this.state.boss = null;
     this.state.miniBoss = null;
     this.state.ultActive = null;
@@ -590,15 +596,32 @@ export class GameEngine {
     this.hooks?.onReturnToLobby?.();
   }
 
+  advanceToNextStage(): void {
+    const s = this.state;
+    if (s.mode === 'boss_rush') {
+      this.loadStage(s.stageIdx + 1, true, true);
+    } else if (s.mode === 'endless') {
+      const nextIdx = (s.stageIdx + 1) % STAGES.length;
+      this.loadStage(nextIdx, true);
+    } else {
+      this.loadStage(s.stageIdx + 1, true);
+    }
+  }
+
   triggerPlayerUlt(): void {
     if (!this.state.running || this.state.paused) return;
-    triggerUlt(this.state, this.pools, () => this.hooks?.onUpdateUltBtn());
+    const fired = triggerUlt(this.state, this.pools, () => this.hooks?.onUpdateUltBtn());
+    if (!fired) {
+      this.ultBufferTimer = 0.12;
+    } else {
+      this.ultBufferTimer = 0;
+    }
   }
 
   triggerPlayerReflect(): void {
     if (!this.state.running || this.state.paused) return;
     const intent = this.input.getMoveIntent();
-    triggerPhaseReflect(
+    const fired = triggerPhaseReflect(
       this.state,
       this.pools,
       intent.x,
@@ -606,6 +629,11 @@ export class GameEngine {
       () => this.hooks?.onUpdateUltBtn(),
       () => this.hooks?.onUpdateReflectBtn?.()
     );
+    if (!fired) {
+      this.reflectBufferTimer = 0.12;
+    } else {
+      this.reflectBufferTimer = 0;
+    }
   }
 
   cycleUlt(): void {
@@ -1034,6 +1062,28 @@ export class GameEngine {
       if (this.reflectUiSyncCd <= 0 || (p.reflectCd <= 0 && p.reflectTimer <= 0)) {
         this.reflectUiSyncCd = 0.08;
         this.hooks?.onUpdateReflectBtn?.();
+      }
+    }
+    if (this.reflectBufferTimer > 0) {
+      this.reflectBufferTimer = Math.max(0, this.reflectBufferTimer - dt);
+      if (p.reflectCd <= 0 && p.reflectTimer <= 0) {
+        this.reflectBufferTimer = 0;
+        const intent = this.input.getMoveIntent();
+        triggerPhaseReflect(
+          this.state,
+          this.pools,
+          intent.x,
+          intent.y,
+          () => this.hooks?.onUpdateUltBtn(),
+          () => this.hooks?.onUpdateReflectBtn?.()
+        );
+      }
+    }
+    if (this.ultBufferTimer > 0) {
+      this.ultBufferTimer = Math.max(0, this.ultBufferTimer - dt);
+      if (p.ultStocks > 0 && !s.ultActive) {
+        this.ultBufferTimer = 0;
+        triggerUlt(this.state, this.pools, () => this.hooks?.onUpdateUltBtn());
       }
     }
     p.orbitAngle += simDt * 3.6;

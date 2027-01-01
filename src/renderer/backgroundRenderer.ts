@@ -130,6 +130,9 @@ export function drawBackground(
     c.drawImage(bgTile as CanvasImageSource, scrollX, 0, CANVAS_W, CANVAS_H);
     c.drawImage(bgTile as CanvasImageSource, scrollX + CANVAS_W, 0, CANVAS_W, CANVAS_H);
     c.restore();
+    // v16.4: Darkening scrim over PBR scrolling background to maximize enemy bullet contrast
+    c.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    c.fillRect(0, 0, CANVAS_W, CANVAS_H);
   }
 
   // === Layer 1: Far Dynamic Atmospheric Glow & Horizon Band ===

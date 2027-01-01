@@ -29,10 +29,13 @@ export function drawPlayerAfterimage(
   const sprite = spriteLoader.getShipSprite(type);
   if (sprite) {
     const dim = getSpriteDimensions(sprite);
-    const aspect = dim.h / dim.w;
-    const drawW = 64;
-    const drawH = Math.min(58, drawW * aspect);
+    const fit = Math.min(64 / dim.h, 58 / dim.w);
+    const drawW = dim.w * fit;
+    const drawH = dim.h * fit;
+    c.save();
+    c.rotate(Math.PI / 2);
     c.drawImage(sprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    c.restore();
   } else {
     c.fillStyle = ghost.color;
     c.strokeStyle = '#ffffff';
@@ -210,10 +213,48 @@ export function drawPlayerShip(
     drawThrusterPlume(c, -17, -6, flameLen, 3.6, glowColor, feverActive);
     drawThrusterPlume(c, -17, 6, flameLen, 3.6, glowColor, feverActive);
     const dim = getSpriteDimensions(sprite);
-    const aspect = dim.h / dim.w;
-    const drawW = 64;
-    const drawH = Math.min(58, drawW * aspect);
+    const fit = Math.min(64 / dim.h, 58 / dim.w);
+    const drawW = dim.w * fit;
+    const drawH = dim.h * fit;
+    c.save();
+    c.rotate(Math.PI / 2);
     c.drawImage(sprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    c.restore();
+
+    // Lv.1–5 floating wingmen using raiden_sub_mirror_drone / raiden_sub_plasma_pod
+    const drawWingman = (
+      kind: 'drone' | 'pod',
+      wx: number,
+      wy: number,
+      size: number
+    ): void => {
+      const ws = spriteLoader.getWingmanSprite(kind);
+      if (!ws) return;
+      const wdim = getSpriteDimensions(ws);
+      const wfit = Math.min(size / wdim.h, size / wdim.w);
+      const ww = wdim.w * wfit;
+      const wh = wdim.h * wfit;
+      c.save();
+      c.translate(wx, wy);
+      c.rotate(Math.PI / 2);
+      c.drawImage(ws, -ww * 0.5, -wh * 0.5, ww, wh);
+      c.restore();
+    };
+
+    if (lv >= 5) {
+      for (const dir of [-1, 1]) {
+        drawWingman('drone', -4, dir * (27 + hoverFloat), 22);
+        drawWingman('pod', -14, dir * (38 - hoverFloat), 17);
+      }
+    } else if (lv >= 3) {
+      for (const dir of [-1, 1]) {
+        drawWingman('drone', -4, dir * (28 + hoverFloat), 22);
+      }
+    } else {
+      for (const dir of [-1, 1]) {
+        drawWingman('pod', -6, dir * (26 + hoverFloat), 18);
+      }
+    }
   } else if (type === 'valkyrie') {
     // ================= 1. 蒼穹幻影 (Aerospace Precision Interceptor) =================
     if (lv >= 5) {

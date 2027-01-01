@@ -161,6 +161,15 @@ export interface BossState {
   mirages: BossMirage[];
   portals: BossPortal[];
   turrets: [BossTurret, BossTurret];
+  phaseShiftTriggered: boolean;
+  phaseInvulnTimer: number;
+  snipeBurstCd: number;
+  pierceLaserCd: number;
+  pierceLaserState: 'idle' | 'warn' | 'fire';
+  pierceLaserTimer: number;
+  pierceLaserY: number;
+  enrageTimer: number;
+  breakCount: number;
 }
 
 export interface MiniBossState {

@@ -31,7 +31,8 @@ export function spawnEnemy(
   fromLeft = false,
   aceSlot = 0
 ): void {
-  const stScale = 1 + state.stageIdx * 0.09;
+  const coopMul = state.coopActive ? 2.2 : 1.0;
+  const stScale = (1 + state.stageIdx * 0.09) * coopMul;
   pools.enemies.spawn((e) => {
     e.id = state.enemyUid++;
     e.x = fromLeft ? -40 : CANVAS_W + 52;

@@ -73,7 +73,8 @@ export function spawnMiniBoss(state: GameState): void {
   const st = currentStage(state);
   const tpl = MINIBOSS_TEMPLATES[state.stageIdx % MINIBOSS_TEMPLATES.length];
   const diffScale = state.diffKey === 'easy' ? 0.85 : state.diffKey === 'hell' ? 1.18 : 1.0;
-  const maxHp = Math.round((86 + state.stageIdx * 17) * diffScale);
+  const coopMul = state.coopActive ? 2.2 : 1.0;
+  const maxHp = Math.round((86 + state.stageIdx * 17) * diffScale * coopMul);
   const maxShield = Math.round(maxHp * 0.42);
 
   state.miniBoss = {

@@ -949,10 +949,14 @@ function drawBossSubTurret(
     const turretSprite = spriteLoader.getBossTurretSprite();
     if (turretSprite) {
       const dim = getSpriteDimensions(turretSprite);
-      const scale = Math.min(48 / dim.w, 42 / dim.h);
+      const scale = Math.min(48 / dim.h, 42 / dim.w);
       const dw = dim.w * scale;
       const dh = dim.h * scale;
-      c.drawImage(turretSprite, -dw * 0.5 + recoilNorm * 4, -dh * 0.5, dw, dh);
+      c.save();
+      c.translate(recoilNorm * 4, 0);
+      c.rotate(Math.PI / 2);
+      c.drawImage(turretSprite, -dw * 0.5, -dh * 0.5, dw, dh);
+      c.restore();
       if (tFlash) {
         c.save();
         c.globalCompositeOperation = 'lighter';
@@ -1106,10 +1110,35 @@ export function drawBossDreadnought(
     });
   }
 
+  // 3.5 0.65 秒紅線預警貫穿雷射
+  if (bs.pierceLaserState === 'warn') {
+    c.save();
+    const blink = Math.floor(time * 28) % 2 === 0;
+    c.strokeStyle = blink ? 'rgba(255,23,68,0.96)' : 'rgba(254,202,202,0.75)';
+    c.lineWidth = blink ? 3.2 : 1.8;
+    c.setLineDash([12, 8]);
+    c.beginPath();
+    c.moveTo(bs.x - 65, bs.pierceLaserY);
+    c.lineTo(0, bs.pierceLaserY);
+    c.stroke();
+    c.setLineDash([]);
+    c.globalCompositeOperation = 'lighter';
+    drawGlowSprite(c, '#ef4444', bs.x - 65, bs.pierceLaserY, 22, 0.92);
+    c.restore();
+  } else if (bs.pierceLaserState === 'fire') {
+    const beamLen = Math.max(0, bs.x - 55);
+    drawNeonBeam(c, 0, bs.pierceLaserY, beamLen, 34, '#ff1744', '#fb7185', '#ffffff');
+  }
+
   c.save();
   c.translate(bs.x, bs.y);
   if (bs.style === 'stealth' && !bs.dying) {
     c.globalAlpha = 0.52 + 0.48 * Math.abs(Math.sin(bs.t * 2.8));
+  }
+
+  if (bs.phaseInvulnTimer > 0) {
+    const invPulse = 0.65 + 0.35 * Math.sin(time * 26);
+    drawAdditiveRing(c, 0, 0, Math.max(bs.w, bs.h) * 0.58 + invPulse * 6, '#ef4444', 3.2, 0.85);
   }
 
   const bossSprite = spriteLoader.getBossSprite(bs.stageId);
@@ -1119,10 +1148,13 @@ export function drawBossDreadnought(
     const dim = getSpriteDimensions(bossSprite);
     const maxW = bs.w * 1.18;
     const maxH = bs.h * 1.18;
-    const scale = Math.min(maxW / dim.w, maxH / dim.h);
+    const scale = Math.min(maxW / dim.h, maxH / dim.w);
     const drawW = dim.w * scale;
     const drawH = dim.h * scale;
+    c.save();
+    c.rotate(Math.PI / 2);
     c.drawImage(bossSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    c.restore();
     if (flash) {
       c.save();
       c.globalCompositeOperation = 'lighter';

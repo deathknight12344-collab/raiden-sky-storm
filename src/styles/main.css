@@ -754,10 +754,31 @@ h1 {
   z-index: 12;
 }
 
-.chip-card.selected {
+.tactical-chip-card,
+#btn-chip-confirm {
+  touch-action: manipulation;
+}
+
+.tactical-chip-card.selected {
   border-color: #fde047 !important;
   transform: translateY(-3px) scale(1.02);
   background: rgba(30, 41, 59, 0.96) !important;
+}
+
+#screen-chip-select,
+#screen-pause {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+  justify-content: flex-start;
+}
+
+#screen-chip-select .chip-select-box,
+#screen-pause .pause-box {
+  margin: auto 0;
 }
 
 .chip-element-pill {

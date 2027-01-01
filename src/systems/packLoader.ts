@@ -56,10 +56,11 @@ class RemotePackLoader {
     if (this.started || typeof window === 'undefined') return;
     this.started = true;
 
-    // 第一批 (250ms): 雷電專屬自發光 VFX 與敵機/僚機素材包
+    // 第一批 (250ms): 雷電專屬自發光 VFX、敵機/僚機素材包、科幻戰機 (#04 hero_fighter)
     window.setTimeout(() => {
       void this.loadPack('raidenVfx');
       void this.loadPack('raidenMobs');
+      void this.loadPack('mechs04');
     }, 250);
 
     // 第二批 (550ms): 戰術晶片徽章 (#35) 與雷電無縫背景組 01
@@ -80,17 +81,11 @@ class RemotePackLoader {
       void this.loadPack('raidenBoss02');
     }, 1300);
 
-    // 第五批 (1700ms): 備援背景 (#33)、科幻戰機 (#04) 與魔王弱點靶心 (#23)
+    // 第五批 (1700ms): 備援背景 (#33) 與魔王弱點靶心 (#23)
     window.setTimeout(() => {
       void this.loadPack('bg33');
-      void this.loadPack('mechs04');
       void this.loadPack('vfx23');
     }, 1700);
-
-    // 預留第六批 (2100ms): #49 正俯視戰機與航母包（尚未上架時靜默降級）
-    window.setTimeout(() => {
-      void this.loadPack('jets49');
-    }, 2100);
   }
 
   public async loadPack(key: PackKey): Promise<void> {
@@ -102,8 +97,8 @@ class RemotePackLoader {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
 
-      // 兼容 { assets: { id: dataUrl } } / { items: { id: dataUrl } } 或頂層 { id: dataUrl } 格式
-      const map: Record<string, string> = data.assets || data.items || data;
+      // 兼容 { GAME_ASSETS: ... } / { assets: { id: dataUrl } } / { items: { id: dataUrl } } 或頂層 { id: dataUrl } 格式
+      const map: Record<string, string> = data.GAME_ASSETS || data.assets || data.items || data;
       const entries = Object.entries(map).filter(
         ([, val]) => typeof val === 'string' && val.startsWith('data:image/')
       );
