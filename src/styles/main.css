@@ -148,6 +148,8 @@ h1 {
   color: #e2e8f0; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer;
   touch-action: manipulation;
 }
+#btn-fps-toggle { left: 10px; }
+#btn-fullscreen-toggle { left: 92px; border-color: rgba(56, 189, 248, 0.55); color: #bae6fd; }
 #btn-mute { right: 10px; min-width: 38px; text-align: center; }
 #btn-volume { right: 54px; border-color: rgba(56, 189, 248, 0.65); color: #bae6fd; }
 #btn-pause { right: 124px; }
@@ -206,7 +208,7 @@ h1 {
 
 /* Ult Button - Multi-touch Friendly */
 #btn-ult {
-  pointer-events: auto; position: absolute; right: 16px; bottom: 16px;
+  pointer-events: auto;
   width: 82px; height: 82px; border-radius: 50%;
   border: 3px solid #f59e0b;
   background: radial-gradient(circle, rgba(245,158,11,0.55) 0%, rgba(180,83,9,0.85) 100%);
@@ -225,7 +227,7 @@ h1 {
 #btn-ult span { font-size: 10px; color: #fde68a; margin-top: 2px; }
 
 #btn-ult-cycle {
-  pointer-events: auto; position: absolute; right: 18px; bottom: 106px;
+  pointer-events: auto;
   padding: 6px 11px; border-radius: 18px;
   border: 1.5px solid #a855f7; background: rgba(88, 28, 135, 0.82);
   color: #f3e8ff; font-size: 11px; font-weight: bold; cursor: pointer;
@@ -235,7 +237,7 @@ h1 {
 
 /* Phase Reflect Tactical Skill Button - Multi-touch Friendly */
 #btn-reflect {
-  pointer-events: auto; position: absolute; right: 108px; bottom: 18px;
+  pointer-events: auto;
   width: 74px; height: 74px; border-radius: 50%;
   border: 3px solid #22d3ee;
   background: radial-gradient(circle, rgba(34,211,238,0.48) 0%, rgba(14,116,144,0.88) 100%);
@@ -587,9 +589,55 @@ h1 {
   resize: vertical; font-family: ui-monospace, monospace;
 }
 
-/* Portrait Thumb Action Deck (non-blocking, below canvas) */
+/* Thumb Action Deck (landscape 2x2 grid, portrait bottom bar) */
 #thumb-action-bar {
   display: contents;
+}
+@media (orientation: landscape) {
+  #thumb-action-bar {
+    pointer-events: none;
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 10px;
+    align-items: end;
+    justify-items: end;
+    z-index: 12;
+  }
+  #btn-weapon-cycle,
+  #btn-ult-cycle {
+    position: static;
+    height: 34px;
+    padding: 0 11px;
+    font-size: 12px;
+    white-space: nowrap;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+  }
+  #btn-reflect,
+  #btn-ult {
+    position: static;
+    width: 76px;
+    height: 76px;
+    pointer-events: auto;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #btn-reflect,
+  #btn-ult {
+    width: 62px;
+    height: 62px;
+    font-size: 10.5px;
+  }
+  #btn-reflect span,
+  #btn-ult span {
+    font-size: 9.5px;
+  }
 }
 @media (orientation: portrait) {
   #portrait-hint { display: none !important; }
@@ -620,10 +668,15 @@ h1 {
     border-top: 1px solid rgba(56, 189, 248, 0.28);
     z-index: 12;
   }
-  #btn-reflect, #btn-ult, #btn-ult-cycle {
+  #btn-weapon-cycle, #btn-reflect, #btn-ult, #btn-ult-cycle {
     position: static !important;
     right: auto !important;
     bottom: auto !important;
+  }
+  #btn-weapon-cycle {
+    height: 46px;
+    padding: 0 12px;
+    white-space: nowrap;
   }
   #btn-reflect { width: 78px; height: 78px; }
   #btn-ult { width: 88px; height: 88px; }
@@ -738,9 +791,6 @@ h1 {
 }
 
 #btn-weapon-cycle {
-  position: absolute;
-  right: 114px;
-  bottom: 14px;
   height: 36px;
   padding: 0 10px;
   border-radius: 8px;
@@ -751,7 +801,7 @@ h1 {
   font-weight: bold;
   cursor: pointer;
   pointer-events: auto;
-  z-index: 12;
+  touch-action: manipulation;
 }
 
 .tactical-chip-card,
@@ -833,11 +883,6 @@ h1 {
 }
 
 @media (max-width: 640px) {
-  #btn-weapon-cycle {
-    position: static !important;
-    height: 46px;
-    padding: 0 12px;
-  }
   .lobby-tabs {
     width: 96vw;
   }

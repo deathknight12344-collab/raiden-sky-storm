@@ -50,6 +50,7 @@ export class UIManager {
   private hangarReturnScreen: 'start' | 'end' = 'start';
   private pendingStageSummary: StageClearSummary | null = null;
   private selectedPreviewChipId: TacticalChipId | null = null;
+  private hasAttemptedAutoFullscreen = false;
 
   constructor(engine: GameEngine) {
     this.engine = engine;
@@ -81,6 +82,7 @@ export class UIManager {
     });
 
     this.bindStaticControls();
+    this.switchLobbyTab('hangar');
     this.setupCoopCallbacks();
     this.buildArmoryUI();
     this.renderShipSelectUI();
@@ -88,6 +90,7 @@ export class UIManager {
     this.syncStartUltButtons();
     this.syncAudioUI();
     this.syncPauseOverlayUI();
+    this.syncFullscreenButtons();
     this.syncGamepadUI(this.engine.input.isGamepadConnected());
     spriteLoader.onShipSpriteLoaded(() => this.renderShipSelectUI());
     audioSys.onStateChange(() => this.syncAudioUI());
@@ -107,6 +110,52 @@ export class UIManager {
     if (!el) return;
     el.textContent = connected ? '🎮 手把已連線' : '🎮 手把待命';
     el.classList.toggle('connected', connected);
+  }
+
+  private isGameFullscreen(): boolean {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+  }
+
+  private requestGameFullscreen(): void {
+    try {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (this.isGameFullscreen()) return;
+      const res = el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.();
+      if (res && typeof (res as Promise<void>).catch === 'function') {
+        (res as Promise<void>).catch(() => {});
+      }
+    } catch {
+      // Silently ignore unsupported browsers (e.g. iOS Safari)
+    }
+  }
+
+  private toggleGameFullscreen(): void {
+    if (this.isGameFullscreen()) {
+      try {
+        const doc = document as Document & {
+          webkitExitFullscreen?: () => Promise<void> | void;
+        };
+        const res = doc.exitFullscreen?.() ?? doc.webkitExitFullscreen?.();
+        if (res && typeof (res as Promise<void>).catch === 'function') {
+          (res as Promise<void>).catch(() => {});
+        }
+      } catch {
+        // Silently ignore unsupported browsers
+      }
+    } else {
+      this.requestGameFullscreen();
+    }
+  }
+
+  private syncFullscreenButtons(): void {
+    const label = this.isGameFullscreen() ? '⛶ 退出全螢幕' : '⛶ 全螢幕';
+    const topBtn = document.getElementById('btn-fullscreen-toggle');
+    if (topBtn) topBtn.textContent = label;
+    const pauseBtn = document.getElementById('btn-pause-fullscreen');
+    if (pauseBtn) pauseBtn.textContent = label;
   }
 
   private syncAudioUI(): void {
@@ -274,11 +323,13 @@ export class UIManager {
 
     (['easy', 'normal', 'hell'] as DifficultyKey[]).forEach((diffKey) => {
       document.getElementById(`btn-diff-${diffKey}`)?.addEventListener('click', () => {
+        this.requestGameFullscreen();
         this.engine.startGame(diffKey);
       });
     });
 
     document.getElementById('btn-boss-rush')?.addEventListener('click', () => {
+      this.requestGameFullscreen();
       this.engine.startBossRush();
     });
 
@@ -477,8 +528,32 @@ export class UIManager {
 
     // v16.2: Endless Abyss sortie button
     document.getElementById('btn-endless')?.addEventListener('click', () => {
+      this.requestGameFullscreen();
       this.engine.startEndless(this.engine.state.diffKey);
     });
+
+    // v16.5: Hangar next-step button -> Sortie tab
+    document.getElementById('btn-hangar-next-sortie')?.addEventListener('click', () => {
+      this.switchLobbyTab('sortie');
+    });
+
+    // v16.5: Auto-fullscreen on first lobby interaction (once)
+    document.getElementById('screen-start')?.addEventListener('click', () => {
+      if (!this.hasAttemptedAutoFullscreen) {
+        this.hasAttemptedAutoFullscreen = true;
+        this.requestGameFullscreen();
+      }
+    });
+
+    // v16.5: Manual fullscreen toggles (top toolbar + pause menu)
+    document.getElementById('btn-fullscreen-toggle')?.addEventListener('click', () => {
+      this.toggleGameFullscreen();
+    });
+    document.getElementById('btn-pause-fullscreen')?.addEventListener('click', () => {
+      this.toggleGameFullscreen();
+    });
+    document.addEventListener('fullscreenchange', () => this.syncFullscreenButtons());
+    document.addEventListener('webkitfullscreenchange', () => this.syncFullscreenButtons());
 
     // v16.2: In-game primary weapon form cycle button
     if (document.getElementById('btn-weapon-cycle')) {

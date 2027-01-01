@@ -29,6 +29,7 @@
   <!-- Always-accessible Top-Right Audio Controls -->
   <div id="top-audio-controls">
     <button id="btn-fps-toggle" class="hud-btn">📊 FPS</button>
+    <button id="btn-fullscreen-toggle" class="hud-btn">⛶ 全螢幕</button>
     <button id="btn-volume" class="hud-btn">🎚 音量</button>
     <button id="btn-mute" class="hud-btn">🔊</button>
     <div id="audio-panel" class="hidden">
@@ -95,7 +96,7 @@
     </div>
 
     <div id="thumb-action-bar">
-      <button id="btn-weapon-cycle">🔄 換武</button>
+      <button id="btn-weapon-cycle">🔄 切換主武</button>
       <button id="btn-ult-cycle">切換大絕</button>
       <button id="btn-reflect">
         <div id="reflect-label">🛡 相位反射</div>
@@ -111,7 +112,7 @@
   <!-- Start Screen (v16.3 Full Raiden Assets & Audio Edition) -->
   <div id="screen-start" class="overlay">
     <h1>雷電：蒼穹風暴</h1>
-    <div class="subtitle">v16.4 — 戰機實裝 × 晶片防卡關 × 魔王高壓封頂版</div>
+    <div class="subtitle">v16.5 — 橫屏按鈕優化 × 自動全螢幕 × 選機引導</div>
     <div class="lobby-stats-bar">
       <span id="start-highscore" style="font-size:11.5px;color:#fbbf24;font-weight:bold;">🏆 歷史最高分：0</span>
       <span id="start-coins" style="font-size:11.5px;color:#fde047;font-weight:bold;">🪙 金幣：0</span>
@@ -122,22 +123,23 @@
     </div>
 
     <div class="lobby-tabs" role="tablist">
-      <button id="tab-btn-hangar" class="lobby-tab-btn" type="button" data-tab="hangar">① 戰機機庫</button>
-      <button id="tab-btn-sortie" class="lobby-tab-btn active" type="button" data-tab="sortie">② 戰役出擊</button>
+      <button id="tab-btn-hangar" class="lobby-tab-btn active" type="button" data-tab="hangar">① 戰機機庫</button>
+      <button id="tab-btn-sortie" class="lobby-tab-btn" type="button" data-tab="sortie">② 戰役出擊</button>
       <button id="tab-btn-social" class="lobby-tab-btn" type="button" data-tab="social">③ 雙打與懸賞</button>
     </div>
 
     <!-- Tab 1: Hangar & Ship Select -->
-    <div id="lobby-tab-hangar" class="lobby-tab-panel hidden">
+    <div id="lobby-tab-hangar" class="lobby-tab-panel">
       <div class="section-label">選擇出擊戰機（含 3 架難度通關解鎖隱藏機）</div>
       <div class="ship-group" id="ship-select-group"></div>
-      <div style="display:flex;justify-content:center;gap:10px;margin-top:8px;">
+      <div style="display:flex;justify-content:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
         <button id="btn-open-hangar-start" class="btn btn-normal" style="border-color:#fbbf24;background:rgba(245,158,11,0.28);">🔧 開啟 10 項機庫永久改裝</button>
+        <button id="btn-hangar-next-sortie" class="btn btn-easy">下一步：選擇關卡與出擊 ➜</button>
       </div>
     </div>
 
     <!-- Tab 2: Campaign Sortie / Boss Rush / Endless / Ace Contracts -->
-    <div id="lobby-tab-sortie" class="lobby-tab-panel">
+    <div id="lobby-tab-sortie" class="lobby-tab-panel hidden">
       <div class="section-label">關卡與初始大絕</div>
       <div class="chip-row" id="start-stage-row"></div>
       <div class="chip-row" style="margin-top:4px;">
@@ -262,6 +264,7 @@
       <button id="btn-pause-resume" class="btn btn-normal">▶ 繼續戰鬥</button>
       <button id="btn-toggle-touch-offset" class="btn">👆 指尖偏移 +48px：開</button>
       <button id="btn-toggle-hitbox-core" class="btn">🎯 核心判定點：開</button>
+      <button id="btn-pause-fullscreen" class="btn">⛶ 全螢幕</button>
       <button id="btn-pause-jump-boss" class="btn btn-hell">⚡ 直達本關魔王</button>
       <button id="btn-pause-test-bipolar" class="btn btn-boss-rush">⚡ 測試雙極共鳴</button>
       <button id="btn-pause-lobby" class="btn">🏠 返回主選單</button>
